@@ -66,7 +66,12 @@ git submodule update --init --recursive
 
 This project uses AI. Read the [AI disclaimer](docs/reference/ai-disclaimer.md).
 
+## Total Views
+<img src="https://count.getloli.com/get/@:tatakai" alt=":tatakai" />
+
 ## Star history
 
 [![Star History Chart](https://api.star-history.com/chart?repos=snozxyx/tatakai&type=date&legend=top-right)](https://www.star-history.com/?repos=snozxyx%2Ftatakai&type=date&legend=top-right)
+
+
 
