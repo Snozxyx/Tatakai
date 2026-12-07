@@ -9,12 +9,14 @@ import { useQuery } from "@tanstack/react-query";
 import { Search, Film, BookOpen, Loader2, Clock, TrendingUp, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { resolveApiV3Base } from "@/lib/api/backendOrigin";
-import { getPreferredTitleLanguage, selectMediaTitle, getPreferredReadingTitleLanguage, selectReadingTitle } from '@/lib/titleLanguage';
+import { getPreferredTitleLanguage, selectMediaTitle, getPreferredReadingTitleLanguage, selectReadingTitle, selectSearchTitle } from '@/lib/titleLanguage';
 
 import { searchMangaTags } from '@/core/content/manga-tag-search';
 import { mergeCatalog, normalizeCatalogTitle } from '@/lib/catalogMerge';
 import { useContentSafetySettings } from '@/hooks/user/useContentSafetySettings';
 import { inferMangaAdultFlag } from '@/lib/contentSafety';
+import { useIncognito } from '@/hooks/user/useIncognito';
+import { removeSearch, useSearchHistory } from '@/lib/searchHistory';
 
 interface Suggestion {
   anilistId?: number;
@@ -49,11 +51,12 @@ async function fetchSuggestions(q: string, showAdult: boolean): Promise<Suggesti
     const formatUpper = String(m.format ?? "").toUpperCase();
     const isNovel = formatUpper === "NOVEL" || formatUpper === "LIGHT_NOVEL" || m.mediaType === "novel";
     const isManga = m.mediaType === 'manga' || m.type === 'MANGA' || ['MANGA', 'MANHWA', 'MANHUA', 'OEL', 'ONE_SHOT'].includes(formatUpper);
-    const name = isNovel || isManga ? selectReadingTitle(m) : selectMediaTitle(m);
+    const canonicalTitle = isNovel || isManga ? selectReadingTitle(m) : selectMediaTitle(m);
+    const name = selectSearchTitle(m, q, canonicalTitle);
     if (!name || name === 'Unknown') continue;
     results.push({
       id: m.anilistId ?? m.tatakaiId ?? (m.malId ? `mal:${m.malId}` : ''),
-      anilistId: m.anilistId, malId: m.malId, canonicalTitle: name,
+      anilistId: m.anilistId, malId: m.malId, canonicalTitle,
       mediaType: isNovel ? 'novel' : isManga ? 'manga' : 'anime',
       name,
       poster: m.coverImageLarge || m.coverImageMedium || null,
@@ -102,16 +105,8 @@ export function HeaderSearchSuggestions({ query, visible, onSelect, onClose, inl
     return () => window.clearTimeout(timer);
   }, [query]);
 
-  const [history, setHistory] = useState<string[]>(() => {
-    try {
-      if(getAdultMode() === 'adult') return [];
-      const raw = localStorage.getItem("tatakai_search_history");
-      const parsed = raw ? JSON.parse(raw) : [];
-      return Array.isArray(parsed) ? parsed.filter(item => typeof item === 'string') : [];
-    } catch {
-      return [];
-    }
-  });
+  const history = useSearchHistory();
+  const incognito = useIncognito();
 
   const { data: primary = [], isFetching: primaryFetching } = useQuery({
     queryKey: ["header-suggestions", debouncedQuery, getPreferredTitleLanguage(), getPreferredReadingTitleLanguage(), showAdult],
@@ -128,7 +123,7 @@ export function HeaderSearchSuggestions({ query, visible, onSelect, onClose, inl
       const catalog = await searchMangaTags(debouncedQuery.trim(), 1, 12, { tagSource: 'mangabaka', adult: showAdult });
       return catalog.results.filter(item => showAdult || !inferMangaAdultFlag(item)).map(item => ({
         id: item.id!, anilistId: item.anilistId, malId: item.malId,
-        name: selectReadingTitle(item), canonicalTitle: item.canonicalTitle,
+        name: selectSearchTitle(item, debouncedQuery, selectReadingTitle(item)), canonicalTitle: item.canonicalTitle,
         poster: item.poster, type: item.format === 'NOVEL' ? 'novel' : 'manga',
         mediaType: item.format === 'NOVEL' ? 'novel' : 'manga',
         href: item.href, year: item.year, format: item.format === 'NOVEL' ? 'NOVEL' : item.mediaType,
@@ -157,7 +152,7 @@ export function HeaderSearchSuggestions({ query, visible, onSelect, onClose, inl
 
   if (!visible) return null;
 
-  const showHistory = query.trim().length < 2 && history.length > 0;
+  const showHistory = !incognito && getAdultMode() !== 'adult' && query.trim().length < 2 && history.length > 0;
   const showSuggestions = query.trim().length >= 2;
   const isWaitingForQuery = query !== debouncedQuery;
   const hasContent = showHistory || showSuggestions;
@@ -182,11 +177,7 @@ export function HeaderSearchSuggestions({ query, visible, onSelect, onClose, inl
 
   const removeHistory = (term: string, e: React.MouseEvent) => {
     e.stopPropagation();
-    const next = history.filter((h) => h !== term);
-    setHistory(next);
-    try {
-      localStorage.setItem("tatakai_search_history", JSON.stringify(next));
-    } catch {}
+    removeSearch(term);
   };
 
   return (

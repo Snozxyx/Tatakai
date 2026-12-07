@@ -23,6 +23,8 @@ export interface LocalContinueWatchingItem {
   progressSeconds: number;
   durationSeconds: number;
   watchedAt: string;
+  completed?: boolean;
+  anilistId?: number | null;
   serverName?: string; // Save the server preference
   category?: 'sub' | 'dub'; // Save sub/dub preference
   languageCode?: string; // Save language preference (e.g., 'hi', 'ta')
@@ -248,6 +250,11 @@ export function getLocalContinueWatchingForAnime(animeId: string): LocalContinue
 
 export function removeFromLocalContinueWatching(episodeId: string): void {
   const list = getLocalContinueWatching().filter(i => i.episodeId !== episodeId);
+  localStorage.setItem(CONTINUE_WATCHING_KEY, JSON.stringify(list));
+}
+
+export function removeSeriesFromLocalContinueWatching(animeId: string): void {
+  const list = getLocalContinueWatching().filter(item => item.animeId !== animeId);
   localStorage.setItem(CONTINUE_WATCHING_KEY, JSON.stringify(list));
 }
 

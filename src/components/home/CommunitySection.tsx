@@ -5,9 +5,9 @@ import { HomeSectionHeading } from "./HomeSectionHeading";
 import { Reveal } from "@/components/ui/Reveal";
 import { TierListCard } from "@/components/tierlist/TierListCard";
 import { PlaylistCard } from "@/components/playlist/PlaylistCard";
-import { PostCard } from "@/components/community/feed/PostCard";
+import { CommunityPostGrid } from "@/components/community/feed/CommunityPostGrid";
 import { WatchRoomCard } from "@/pages/watch/IsshoNiPage";
-import { useFeed, type FeedItem } from "@/hooks/community/useFeed";
+import { useFeed } from "@/hooks/community/useFeed";
 import { useDiscoverPlaylists } from "@/hooks/user/usePlaylist";
 import { usePublicWatchRooms } from "@/hooks/media/useWatchRoom";
 import { usePublicTierLists } from "@/hooks/user/useTierLists";
@@ -23,7 +23,7 @@ const SkeletonGrid = ({ count, className, itemClassName, tall }: { count: number
 
 /**
  * Consolidated "Community" block for the home page: the most-liked tier lists
- * and playlists, a couple of recent posts (reusing the community PostCard), and
+ * and playlists, recent posts (reusing the community PostCard), and
  * the busiest live watch rooms. Each sub-rail hides itself when empty, and the
  * whole section disappears if the community has nothing to show yet.
  */
@@ -37,11 +37,11 @@ export function CommunitySection() {
   const { data: allPlaylists = [], isLoading: plLoading } = useDiscoverPlaylists({ sort: "most_liked" });
   const playlists = useMemo(() => allPlaylists.slice(0, 4), [allPlaylists]);
 
-  // A couple of recent community posts.
+  // Recent posts from the first feed page.
   const { data: feed, isLoading: feedLoading } = useFeed("foryou");
   const posts = useMemo(() => {
-    const firstPage = (feed?.pages?.[0] ?? []) as FeedItem[];
-    return firstPage.filter((i): i is Extract<FeedItem, { kind: "post" }> => i.kind === "post").slice(0, 4);
+    const firstPage = feed?.pages?.[0] ?? [];
+    return firstPage.flatMap(item => item.kind === "post" && !item.post.is_deleted ? [item.post] : []);
   }, [feed]);
 
   // Busiest public watch rooms (most people watching together).
@@ -125,11 +125,7 @@ export function CommunitySection() {
           {feedLoading ? (
             <SkeletonGrid tall count={4} className="grid gap-4 lg:grid-cols-2" />
           ) : (
-            <div className="grid items-start gap-4 lg:grid-cols-2">
-              {posts.map((item) => (
-                <PostCard key={item.post.id} post={item.post} contextCommunityId={null} />
-              ))}
-            </div>
+            <CommunityPostGrid label={t('home.communityPosts')} posts={posts} />
           )}
         </Reveal>
       )}

@@ -2768,6 +2768,8 @@ export type Database = {
           metadata: Json | null;
           community_id: string | null;
           edited_at: string | null;
+          is_deleted: boolean;
+          deleted_by_role: string | null;
         };
         Insert: {
           id?: string;
@@ -2798,6 +2800,8 @@ export type Database = {
           metadata?: Json | null;
           community_id?: string | null;
           edited_at?: string | null;
+          is_deleted?: boolean;
+          deleted_by_role?: string | null;
         };
         Update: {
           id?: string;
@@ -2827,6 +2831,8 @@ export type Database = {
           is_approved?: boolean | null;
           metadata?: Json | null;
           edited_at?: string | null;
+          is_deleted?: boolean;
+          deleted_by_role?: string | null;
         };
         Relationships: [
           {
@@ -2982,9 +2988,12 @@ export type Database = {
           last_chapter_key: string | null;
           last_chapter_number: number | null;
           last_chapter_title: string | null;
+          last_extension_id: string | null;
           last_provider: string | null;
           last_language: string | null;
+          last_page_id: string | null;
           last_page_index: number;
+          last_scanlator: string | null;
           total_pages: number | null;
           created_at: string;
           updated_at: string;
@@ -3002,9 +3011,12 @@ export type Database = {
           last_chapter_key?: string | null;
           last_chapter_number?: number | null;
           last_chapter_title?: string | null;
+          last_extension_id?: string | null;
           last_provider?: string | null;
           last_language?: string | null;
+          last_page_id?: string | null;
           last_page_index?: number;
+          last_scanlator?: string | null;
           total_pages?: number | null;
           created_at?: string;
           updated_at?: string;
@@ -3022,9 +3034,12 @@ export type Database = {
           last_chapter_key?: string | null;
           last_chapter_number?: number | null;
           last_chapter_title?: string | null;
+          last_extension_id?: string | null;
           last_provider?: string | null;
           last_language?: string | null;
+          last_page_id?: string | null;
           last_page_index?: number;
+          last_scanlator?: string | null;
           total_pages?: number | null;
           created_at?: string;
           updated_at?: string;
@@ -3601,6 +3616,7 @@ export type Database = {
           cover_image: string | null;
           is_public: boolean | null;
           items_count: number | null;
+          views_count: number;
           created_at: string | null;
           updated_at: string | null;
           share_slug: string | null;
@@ -3621,6 +3637,7 @@ export type Database = {
           cover_image?: string | null;
           is_public?: boolean | null;
           items_count?: number | null;
+          views_count?: number;
           created_at?: string | null;
           updated_at?: string | null;
           share_slug?: string | null;
@@ -3641,6 +3658,7 @@ export type Database = {
           cover_image?: string | null;
           is_public?: boolean | null;
           items_count?: number | null;
+          views_count?: number;
           created_at?: string | null;
           updated_at?: string | null;
           share_slug?: string | null;
@@ -3863,6 +3881,8 @@ export type Database = {
       };
       profiles: {
         Row: {
+          featured_badge_key: string | null;
+          preferred_badge_key: string | null;
           id: string;
           user_id: string;
           username: string | null;
@@ -3906,6 +3926,8 @@ export type Database = {
           is_official: boolean | null; // added by 20260923093000 (Phase B)
         };
         Insert: {
+          featured_badge_key?: string | null;
+          preferred_badge_key?: string | null;
           id?: string;
           user_id: string;
           username?: string | null;
@@ -3949,6 +3971,8 @@ export type Database = {
           is_official?: boolean | null;
         };
         Update: {
+          featured_badge_key?: string | null;
+          preferred_badge_key?: string | null;
           id?: string;
           user_id?: string;
           username?: string | null;
@@ -5939,9 +5963,23 @@ export type Database = {
       [_ in never]: never;
     };
     Functions: {
+      set_featured_badge: { Args: { p_badge_key: string }; Returns: string };
       save_profile_custom_theme: { Args: { p_name: string; p_html: string; p_css: string; p_enabled: boolean }; Returns: undefined };
       equip_profile_theme: { Args: { p_preferences: Json }; Returns: undefined };
       get_social_presence: { Args: { p_user_ids?: string[]; p_friends?: boolean }; Returns: { user_id: string; username: string | null; display_name: string | null; avatar_url: string | null; online: boolean; last_seen: string | null; kind: string | null; title: string | null; href: string | null; image: string | null; detail: string | null }[]; };
+      list_library_comparison_people: {
+        Args: { p_mode: string; p_after_created_at?: string; p_after_user_id?: string };
+        Returns: { user_id: string; username: string | null; display_name: string | null; avatar_url: string | null; banner_url: string | null; created_at: string }[];
+      };
+      get_library_comparison_titles: {
+        Args: { p_target: string; p_kind: string; p_filter: string; p_after_updated_at?: string; p_after_row_id?: string };
+        Returns: {
+          row_id: string; media_id: string; title: string; poster: string | null; status: string;
+          viewer_status: string | null; format: string | null; anilist_id: number | null; mal_id: number | null;
+          updated_at: string;
+        }[];
+      };
+      get_library_comparison_preview: { Args: { p_target: string }; Returns: Json };
       set_social_privacy: { Args: { p_online: boolean; p_last_seen: boolean; p_watching: boolean; p_reading: boolean }; Returns: undefined; };
       heartbeat_social_activity: { Args: { p_kind?: string; p_title?: string; p_href?: string; p_image?: string; p_detail?: string; p_active?: boolean }; Returns: undefined; };
       start_direct_conversation: { Args: { p_recipient: string }; Returns: string; };
@@ -6007,6 +6045,23 @@ export type Database = {
       record_anime_view: {
         Args: Record<string, unknown>;
         Returns: any;
+      };
+      record_playlist_view: {
+        Args: { p_playlist_id: string };
+        Returns: number | null;
+      };
+      related_title_posts: {
+        Args: {
+          p_media_kind: string;
+          p_media_ids: string[];
+          p_title_names: string[];
+          p_include_nsfw?: boolean;
+        };
+        Returns: Database["public"]["Tables"]["forum_posts"]["Row"][];
+      };
+      related_title_tier_lists: {
+        Args: { p_collection_refs: string[] };
+        Returns: Database["public"]["Tables"]["tier_lists"]["Row"][];
       };
       set_post_pinned: {
         Args: Record<string, unknown>;

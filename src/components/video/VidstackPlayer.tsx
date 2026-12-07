@@ -14,8 +14,16 @@ import { usePlaybackCoordinator } from '@/core/player/usePlaybackCoordinator';
 import type { VideoSettings } from '@/hooks/media/useVideoSettings';
 import type { OptionalVidstackProps } from './OptionalVidstackPlayer';
 import { useAssSubtitle } from './hooks/useAssSubtitle';
+import { requestSubtitleFrameRate, SUBTITLE_FILE_TYPES, uploadSubtitleSelection } from '@/core/player/subtitle-service';
+import type { ExternalSubtitle } from './VideoPlayer.types';
+import { useMediaSession } from './hooks/useMediaSession';
+import { useVideoPiP } from './hooks/useVideoPiP';
+import { MiniplayerButton } from './controls/MiniplayerButton';
+import { useAnime4KRestore } from './hooks/useAnime4KRestore';
+import { BitmapSubtitleOverlay, selectedBitmapSubtitle } from './overlays/BitmapSubtitleOverlay';
 import { AssSubtitleOverlay } from './overlays/AssSubtitleOverlay';
 import { getSubtitleSelectionKey } from '@/core/player/subtitle-utils';
+import { resolveSubtitleSelection, uniqueSubtitleTracks } from '@/core/player/subtitle-selection';
 import { normalizeTrackLanguage } from './hooks/useSubtitleManager';
 import { useSleepTimer } from './hooks/usePlayerEnhancements';
 import { useDesktopPlayerFullscreen } from './hooks/useDesktopPlayerFullscreen';
@@ -26,14 +34,22 @@ import '@vidstack/react/player/styles/default/layouts/video.css';
 import './vidstack-player.css';
 
 export default function VidstackPlayer(props: OptionalVidstackProps & { settings: VideoSettings; onFallback: () => void }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { onEpisodeEnd } = props;
+  const [manuallyAdded, setManuallyAdded] = useState<ExternalSubtitle[]>([]);
+  const disposeSubtitles = useRef<Array<() => void>>([]);
+  const tracks = uniqueSubtitleTracks([...(props.subtitles || []), ...manuallyAdded]);
+  useEffect(() => () => disposeSubtitles.current.forEach(dispose => dispose()), []);
+  const [playing, setPlaying] = useState(false);
   const player = useRef<MediaPlayerInstance>(null);
   const video = useRef<HTMLVideoElement>(null);
   const [videoRevision, setVideoRevision] = useState(0);
   const [subtitleSelection, setSubtitleSelection] = useState(props.settings.subtitleLanguage);
-  useEffect(() => setSubtitleSelection(props.settings.subtitleLanguage), [props.settings.subtitleLanguage]);
-  const assSubtitle = useAssSubtitle(props.subtitles || [], subtitleSelection, props.headers?.Referer, props.headers?.['User-Agent']);
+  const subtitleReady = useRef(false);
+  useEffect(() => setSubtitleSelection(props.settings.subtitleLanguage), [props.episodeId, props.episodeNumber, props.settings.subtitleLanguage]);
+  const selectedSubtitleKey = resolveSubtitleSelection(tracks, subtitleSelection, props.settings.subtitleLanguage, i18n.language || 'en');
+  const bitmapSubtitle = selectedBitmapSubtitle(tracks, selectedSubtitleKey);
+  const assSubtitle = useAssSubtitle(tracks, selectedSubtitleKey, props.headers?.Referer, props.headers?.['User-Agent'], props.settings);
   const container = useRef<HTMLDivElement>(null);
   const fullscreenActive = useRef(false);
   const [isDesktopFullscreen, setIsDesktopFullscreen] = useState(false);
@@ -81,9 +97,11 @@ export default function VidstackPlayer(props: OptionalVidstackProps & { settings
   // Vidstack resets media time as soon as src changes, before passive effects.
   // Capture the old position and stop accepting those reset events first.
   if (playbackKey.current.episodeKey !== episodeKey) {
+    subtitleReady.current = false;
     resumePosition.current = props.initialSeekSeconds || 0;
     pendingSeek.current = true;
   } else if (playbackKey.current.url !== url) {
+    subtitleReady.current = false;
     if (!pendingSeek.current) resumePosition.current = player.current?.currentTime || resumePosition.current;
     pendingSeek.current = true;
   }
@@ -127,6 +145,7 @@ export default function VidstackPlayer(props: OptionalVidstackProps & { settings
   }, [props.isLive, props.animeName, props.poster, desktopFullscreen.isDesktop, fullscreenAdapter]);
 
   const onCanPlay = () => {
+    subtitleReady.current = true;
     if (!player.current) return;
     setError(null);
     if (pendingSeek.current) {
@@ -167,12 +186,19 @@ export default function VidstackPlayer(props: OptionalVidstackProps & { settings
     }
   }, [currentTime, props.introWindow, props.settings.autoSkipIntro]);
 
-  const subtitlePreference = normalizeTrackLanguage(props.settings.subtitleLanguage);
-  const subtitleIndex = props.settings.subtitleLanguage === 'off' ? -1
-    : (props.subtitles || []).findIndex(subtitle => normalizeTrackLanguage(subtitle.lang) === subtitlePreference);
+  const restoreCanvas = useRef<HTMLCanvasElement>(null);
+  const restoredVideo = useAnime4KRestore(video, restoreCanvas,
+    props.settings.videoEnhancementEngine === 'anime4k' ? props.settings.anime4kPreset : 'off', videoRevision);
+  const { toggleMini, isMini } = useVideoPiP({
+    videoRef: video, isPlaying: playing, isFullscreen: isDesktopFullscreen, automatic: props.settings.autoPictureInPicture,
+    automaticMiniplayer: props.settings.autoMiniplayer, mediaKey: videoRevision,
+  });
+  useMediaSession(video, { title: props.animeName, episode: props.episodeTitle, poster: props.poster,
+    previous: props.onPreviousEpisode, next: props.onNextEpisode }, videoRevision);
+  const subtitleIndex = tracks.findIndex((subtitle, index) => getSubtitleSelectionKey(subtitle, index) === selectedSubtitleKey);
   const poster = props.poster ? getProxiedImageUrl(props.poster) : undefined;
   return <div ref={container} className="vidstack-player-container overflow-hidden rounded-xl bg-black text-white">
-    <MediaPlayer ref={player} src={mediaSource} title={props.animeName || props.episodeTitle} poster={poster}
+    <MediaPlayer ref={player} data-playback-diagnostics-host="Vidstack" src={mediaSource} title={props.animeName || props.episodeTitle} poster={poster}
       viewType="video" streamType={props.isLive ? 'live' : 'on-demand'} aspectRatio="16/9"
       autoPlay={shouldAutoplayVideo(props.settings.autoplay)} volume={props.settings.volume}
       playbackRate={props.settings.playbackSpeed} loop={props.settings.loopVideo} playsInline load="eager"
@@ -188,14 +214,15 @@ export default function VidstackPlayer(props: OptionalVidstackProps & { settings
         event.preventDefault();
         void desktopFullscreen.exit();
       }}
-      data-ass-active={!!assSubtitle}
+      data-ass-active={!!assSubtitle || !!bitmapSubtitle}
       onTextTrackChange={track => {
-        const index = track ? (props.subtitles || []).findIndex(subtitle => (subtitle.label || subtitle.lang) === track.label && normalizeTrackLanguage(subtitle.lang) === track.language) : -1;
-        setSubtitleSelection(index >= 0 ? getSubtitleSelectionKey(props.subtitles![index], index) : 'off');
+        if (!subtitleReady.current) return;
+        const index = track ? tracks.findIndex(subtitle => (subtitle.label || subtitle.lang) === track.label && normalizeTrackLanguage(subtitle.lang) === track.language) : -1;
+        setSubtitleSelection(index >= 0 ? getSubtitleSelectionKey(tracks[index], index) : 'off');
       }}
       onProviderChange={onProviderChange} onCanPlay={onCanPlay} onError={onError} onEnded={onEnded}
-      onPlaying={() => setError(null)} onPlay={() => props.onPlay?.()}
-      onPause={() => { props.onPause?.(); if (!pendingSeek.current) report(resumePosition.current, player.current?.duration, false, true); }}
+      onPlaying={() => { setPlaying(true); setError(null); }} onPlay={() => props.onPlay?.()}
+      onPause={() => { setPlaying(false); props.onPause?.(); if (!pendingSeek.current) report(resumePosition.current, player.current?.duration, false, true); }}
       onTimeUpdate={({ currentTime: time }) => {
         if (pendingSeek.current) return;
         resumePosition.current = time;
@@ -206,14 +233,17 @@ export default function VidstackPlayer(props: OptionalVidstackProps & { settings
       {/* Changing stream formats needs a fresh provider and media element. */}
       <MediaProvider key={mime}>
         {poster && <Poster className="vds-poster" src={poster} alt={props.animeName || ''} />}
-        {(props.subtitles || []).map((subtitle, index) => <Track
-          key={`${subtitle.url}|${subtitle.lang}`} src={getProxiedSubtitleUrl(subtitle.url, props.headers?.Referer, props.headers?.['User-Agent'])}
+        {tracks.map((subtitle, index) => <Track
+          key={`${subtitle.url}|${subtitle.lang}`} src={subtitle.bitmap ? 'data:text/vtt,WEBVTT%0A%0A' : subtitle.url.startsWith('blob:') ? subtitle.url : getProxiedSubtitleUrl(subtitle.url, props.headers?.Referer, props.headers?.['User-Agent'])}
           kind="subtitles" label={subtitle.label || subtitle.lang} language={normalizeTrackLanguage(subtitle.lang)}
           type={/\.srt(?:[?#]|$)/i.test(subtitle.originalUrl || subtitle.url) ? 'srt' : /\.(ass|ssa)(?:[?#]|$)/i.test(subtitle.originalUrl || subtitle.url) ? 'ass' : 'vtt'}
           default={index === subtitleIndex} />)}
       </MediaProvider>
-      <AssSubtitleOverlay videoRef={video} subtitle={assSubtitle} offset={props.settings.subtitleOffset} mediaKey={`${url}|${videoRevision}`} />
-      <DefaultVideoLayout icons={defaultLayoutIcons} colorScheme="dark" playbackRates={[0.5, 0.75, 1, 1.25, 1.5, 2, 3]}
+      <canvas ref={restoreCanvas} data-anime4k aria-hidden="true"
+        className="pointer-events-none absolute inset-0 z-10 h-full w-full object-contain" style={{ visibility: restoredVideo ? 'visible' : 'hidden' }} />
+      <BitmapSubtitleOverlay videoRef={video} source={bitmapSubtitle} offset={props.settings.subtitleOffset} mediaKey={url} />
+      <AssSubtitleOverlay videoRef={video} subtitle={bitmapSubtitle ? null : assSubtitle} offset={props.settings.subtitleOffset} mediaKey={`${url}|${videoRevision}`} />
+      <DefaultVideoLayout icons={defaultLayoutIcons} colorScheme="dark" slots={{ pipButton: null }} playbackRates={[0.5, 0.75, 1, 1.25, 1.5, 2, 3]}
         menuContainer={isDesktopFullscreen ? container.current : undefined} />
       {activeSkip && !error && <button type="button" onClick={() => { if (player.current) player.current.currentTime = activeSkip.end; }}
         className="absolute bottom-24 right-4 z-20 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground">{activeSkip.label}</button>}
@@ -230,6 +260,21 @@ export default function VidstackPlayer(props: OptionalVidstackProps & { settings
     </MediaPlayer>
     <div data-vidstack-toolbar className="flex min-h-11 items-center gap-3 px-3 py-1 text-sm">
       {props.onBack && <button type="button" onClick={props.onBack} className="min-h-11 px-2">{t('common.back')}</button>}
+      <label className="flex min-h-11 cursor-pointer items-center px-1">Add subtitles
+        <input className="sr-only" type="file" multiple accept={SUBTITLE_FILE_TYPES} aria-label="Add subtitles" onChange={async event => {
+          const input = event.currentTarget;
+          try {
+            const files = Array.from(input.files || []);
+            const track = await uploadSubtitleSelection(files, { requestFrameRate: () => requestSubtitleFrameRate(video.current) });
+            if (!track) return;
+            disposeSubtitles.current.push(track.dispose);
+            setManuallyAdded(previous => [...previous, track]);
+            setSubtitleSelection(getSubtitleSelectionKey(track, tracks.length));
+          } catch (error) { setError(error instanceof Error ? error.message : 'Could not add subtitle.'); }
+          finally { input.value = ''; }
+        }} />
+      </label>
+      {!isDesktopFullscreen && <MiniplayerButton active={isMini} onClick={toggleMini} className="size-11" />}
       <span className="min-w-0 flex-1 truncate text-white/70">{props.serverName || 'Vidstack'}</span>
       <button type="button" onClick={() => setSettingsOpen(true)} className="flex min-h-11 items-center gap-2 px-2">
         <Settings className="size-4" aria-hidden="true" />{t('nav.settings')}

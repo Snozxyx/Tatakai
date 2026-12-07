@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '@/contexts/AuthContext';
+import { isIncognitoEnabled } from '@/lib/incognito';
 import { extensionLibrary, updateExtensionLibrary, type ExtensionTitle } from '@/core/extensions/compatibility/library';
 
 export function useExtensionLibrary() {
@@ -23,7 +24,7 @@ export function useExtensionTitleProgress(title: ExtensionTitle | undefined, ent
   if (initial.current.position === undefined && library.isSuccess) initial.current.position = entryId && !(title?.kind === 'watch' && row?.entries[entryId]?.completed) ? row?.entries[entryId]?.position || 0 : 0;
   const lastSaved = useRef({ key, at: 0, position: -1 });
   const save = useCallback((position: number, duration = 0, completed = false, flush = false) => {
-    if (!title || !entryId || !library.isSuccess || !Number.isFinite(position) || position < 0) return;
+    if (isIncognitoEnabled() || !title || !entryId || !library.isSuccess || !Number.isFinite(position) || position < 0) return;
     const now = Date.now(), previous = lastSaved.current;
     if (!flush && !completed && previous.key === key && (now - previous.at < 5000 || previous.position === position)) return;
     lastSaved.current = { key, at: now, position };

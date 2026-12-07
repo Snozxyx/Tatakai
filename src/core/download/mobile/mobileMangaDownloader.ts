@@ -212,6 +212,17 @@ export async function downloadMangaChapterMobile(
       let attemptBytes = 0;
       const pageErrors: string[] = [];
       let attemptCancelled = false;
+      const reportProgress = () => {
+        const percent = Math.floor((attemptOk / total) * 100);
+        markMangaProgress(jobId, {
+          anilistId: series.anilistId,
+          chapterKey: chapter.chapterKey,
+          page: attemptOk,
+          totalPages: total,
+          percent,
+        });
+        downloadServiceProgress(jobId, svcLabel, percent);
+      };
       for (let i = 0; i < total; i++) {
         if (cancelled.has(jobId)) {
           attemptCancelled = true;
@@ -224,7 +235,7 @@ export async function downloadMangaChapterMobile(
             const saved = await Filesystem.stat({ path: previous.file, directory: Directory.Documents });
             if (saved.size === previous.size && saved.size > 0) {
               attemptOk++; attemptBytes += saved.size;
-              markMangaProgress(jobId, { anilistId: series.anilistId, chapterKey: chapter.chapterKey, page: i + 1, totalPages: total, percent: Math.round((attemptOk / total) * 100) });
+              reportProgress();
               continue;
             }
           } catch { /* Missing partial resource must be downloaded again. */ }
@@ -279,7 +290,7 @@ export async function downloadMangaChapterMobile(
           if (buf) break;
         }
         if (!buf) {
-          // Skip dead pages like desktop does; fail only when nothing survived.
+          // Keep saving other pages so a retry has fewer to fetch.
           pageErrors.push(lastErr || `page ${i + 1}: download failed`);
           continue;
         }
@@ -298,15 +309,7 @@ export async function downloadMangaChapterMobile(
         await Filesystem.writeFile({ path: `${dir}/checkpoint.json.tmp`, directory: Directory.Documents, encoding: Encoding.UTF8, data: JSON.stringify(checkpoint) });
         await Filesystem.rename({ from: `${dir}/checkpoint.json.tmp`, to: `${dir}/checkpoint.json`, directory: Directory.Documents });
 
-        const pagePct = Math.round(((i + 1) / total) * 100);
-        markMangaProgress(jobId, {
-          anilistId: series.anilistId,
-          chapterKey: chapter.chapterKey,
-          page: i + 1,
-          totalPages: total,
-          percent: pagePct,
-        });
-        downloadServiceProgress(jobId, svcLabel, pagePct);
+        reportProgress();
       }
 
       if (attemptCancelled) {

@@ -1,5 +1,6 @@
 import uiI18n from '@/lib/uiI18n';
 import { useUiTranslation } from '@/hooks/ui/useUiTranslation';
+import { useFeaturedBadge } from '@/hooks/community/useFeaturedBadge';
 import { forwardRef, useState, type CSSProperties, type HTMLAttributes, type ReactNode, type Ref } from 'react';
 import { X } from 'lucide-react';
 import { Tooltip, TooltipContent, TooltipTrigger, TooltipProvider } from './tooltip';
@@ -17,6 +18,7 @@ export interface UserBadgesProps {
   max?: number;
   className?: string;
   featuredKey?: string | null;
+  userId?: string;
   userStats?: Partial<Record<BadgeMetricKey, number>>;
   interactive?: boolean;
   layout?: 'row' | 'grid';
@@ -35,14 +37,23 @@ const BadgeShell = forwardRef<HTMLElement, BadgeShellProps>(function BadgeShell(
 });
 
 /** Shared interaction and information for every badge presentation. */
-export function UserBadges({ badges, size = 18, max = 4, className, featuredKey, userStats, interactive = true, layout = 'row', appearance = 'coin', showLabels = false }: UserBadgesProps) {
+export function UserBadges(props: UserBadgesProps) {
+  return props.userId ? <ProfileBadgeList {...props} userId={props.userId} /> : <BadgeList {...props} />;
+}
+
+function ProfileBadgeList(props: UserBadgesProps & { userId: string }) {
+  const { data: featuredKey } = useFeaturedBadge(props.userId);
+  return <BadgeList {...props} featuredKey={featuredKey ?? props.featuredKey} />;
+}
+
+function BadgeList({ badges, size = 18, max = 4, className, featuredKey, userId, userStats, interactive = true, layout = 'row', appearance = 'coin', showLabels = false }: UserBadgesProps) {
   useUiTranslation();
   const [selectedBadge, setSelectedBadge] = useState<BadgeDef | null>(null);
   const [collectionOpen, setCollectionOpen] = useState(false);
   const [search, setSearch] = useState('');
   const [surface, setSurface] = useState<CSSProperties>();
   if (!badges?.length) return null;
-  const featured = featuredKey ?? pickFeaturedBadge(badges);
+  const featured = featuredKey === '' ? '' : badges.some(badge => badge.key === featuredKey) ? featuredKey : pickFeaturedBadge(badges);
   const ordered = [...badges].sort((a, b) => Number(b.key === featured) - Number(a.key === featured));
   const limit = Math.max(0, Math.floor(max));
   const shown = ordered.slice(0, limit);
@@ -68,6 +79,7 @@ export function UserBadges({ badges, size = 18, max = 4, className, featuredKey,
               style={layout === 'grid' ? undefined : { width: diameter, height: diameter }}>
               <img src={badge.image} alt="" loading="lazy" className="shrink-0 object-contain" style={{ width: iconSize, height: iconSize }} />
               {(showLabels || layout === 'grid') && <span className="line-clamp-2 text-xs font-medium leading-tight">{badge.label}</span>}
+              {isFeatured && featuredKey && userId && layout === 'grid' && <span className="text-xs font-medium text-primary">{uiI18n.t('badgeUi.equipped')}</span>}
             </BadgeShell>
           </TooltipTrigger>
           <TooltipContent style={surface} side="top" align="center" sideOffset={10} className="badge-widget-tooltip w-72 max-w-[calc(100vw-2rem)] rounded-xl border-border bg-popover p-0 text-popover-foreground shadow-lg">
@@ -87,6 +99,6 @@ export function UserBadges({ badges, size = 18, max = 4, className, featuredKey,
         </PopoverContent>
       </Popover> : <Tooltip><TooltipTrigger asChild><span role="img" aria-label={uiI18n.t('badgeUi.viewCollection', { count: badges.length })} className="inline-flex min-h-7 min-w-7 items-center justify-center rounded-full border border-border px-1.5 text-xs">+{remaining.length}</span></TooltipTrigger><TooltipContent style={surface} className="max-w-64 bg-popover text-popover-foreground"><p className="text-xs">{remaining.map(badge => badge.label).join(' · ')}</p></TooltipContent></Tooltip>)}
     </div>
-    <BadgeInfoDialog badge={selectedBadge} style={surface} userStats={userStats} featured={selectedBadge?.key === featured} onClose={() => setSelectedBadge(null)} />
+    <BadgeInfoDialog badge={selectedBadge} style={surface} userId={userId} userStats={userStats} featured={selectedBadge?.key === featured} onClose={() => setSelectedBadge(null)} />
   </TooltipProvider>;
 }

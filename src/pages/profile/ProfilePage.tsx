@@ -571,10 +571,10 @@ export default function ProfilePage({ username: providedUsername }: { username?:
           <motion.div
             initial={isMobile ? false : { y: 20, opacity: 0 }}
             animate={{ y: 0, opacity: 1 }}
-            className="profile-identity flex flex-col xl:flex-row justify-between items-start xl:items-end gap-6 md:gap-10 -mt-20 md:-mt-24 mb-10"
+            className="profile-identity flex flex-col xl:flex-row justify-between items-start xl:items-center gap-6 md:gap-10 -mt-20 md:-mt-24 mb-10"
           >
             {/* Left side: Avatar and Core Details */}
-            <div className="profile-identity-main flex flex-col md:flex-row items-center md:items-end gap-6 md:gap-8 w-full xl:w-auto">
+            <div className="profile-identity-main flex min-w-0 flex-col md:flex-row items-center md:items-end gap-6 md:gap-8 w-full xl:flex-1">
               
               {/* Avatar Container */}
               <div className="profile-avatar-wrap relative group shrink-0">
@@ -602,7 +602,7 @@ export default function ProfilePage({ username: providedUsername }: { username?:
               </div>
 
               {/* User Details & Actions */}
-              <div className="profile-identity-copy flex flex-col items-center md:items-start text-center md:text-left w-full pb-2">
+              <div className="profile-identity-copy flex min-w-0 flex-col items-center md:items-start text-center md:text-left w-full pb-2">
                 
                 {/* Header Name & Badges */}
                 <div className="flex items-center justify-center md:justify-start gap-3 flex-wrap mb-1">
@@ -623,6 +623,7 @@ export default function ProfilePage({ username: providedUsername }: { username?:
                     className="profile-identity-badges"
                     max={isMobile ? 4 : 8}
                     badges={profileBadges}
+                    userId={profile.user_id}
                     size={22}
                     userStats={{
                       episodes: effectiveEpisodeCount,
@@ -716,14 +717,16 @@ export default function ProfilePage({ username: providedUsername }: { username?:
             </div>
 
             {/* Right side: Sleek Stats Card (Desktop Only) */}
-            <div className="profile-summary-stats hidden xl:flex items-center gap-6 bg-white/[0.03] backdrop-blur-2xl border border-white/10 rounded-[2rem] p-5 shadow-[0_8px_32px_rgba(0,0,0,0.3)] min-w-[380px] justify-between">
+            <div className="profile-summary-stats hidden xl:flex shrink-0 items-center gap-3 bg-white/[0.03] backdrop-blur-2xl border border-white/10 rounded-[2rem] p-5 shadow-[0_8px_32px_rgba(0,0,0,0.3)] min-w-[380px] justify-between tabular-nums">
               <div className="flex flex-col items-center px-2 flex-1">
                 <span className="text-2xl font-black text-white drop-shadow-md">{stats.completed}</span>
                 <span className="text-[10px] text-muted-foreground uppercase tracking-widest font-bold mt-1">{uiI18n.t('app.anime_f1b32a19')}</span>
               </div>
               <div className="w-px h-10 bg-white/10" />
               <div className="flex flex-col items-center px-2 flex-1">
-                <span className="text-2xl font-black text-white drop-shadow-md">{mangaCounts.totalChapters}</span>
+                <span className="whitespace-nowrap text-2xl font-black text-white drop-shadow-md">
+                  {mangaCounts.totalChapters.toLocaleString(uiI18n.language, { maximumFractionDigits: 2 })}
+                </span>
                 <span className="text-[10px] text-muted-foreground uppercase tracking-widest font-bold mt-1">{uiI18n.t('app.chapters_034e2733')}</span>
               </div>
               <div className="w-px h-10 bg-white/10" />
@@ -733,7 +736,7 @@ export default function ProfilePage({ username: providedUsername }: { username?:
               </div>
               <div className="w-px h-10 bg-white/10" />
               <div className="flex flex-col items-center px-2 flex-1">
-                <span className="text-2xl font-black text-white drop-shadow-md">{formatWatchTime(stats.watchTimeSeconds)}</span>
+                <span className="whitespace-nowrap text-2xl font-black text-white drop-shadow-md">{formatWatchTime(stats.watchTimeSeconds)}</span>
                 <span className="text-[10px] text-muted-foreground uppercase tracking-widest font-bold mt-1">{uiI18n.t('app.time_6c82e6dd')}</span>
               </div>
             </div>

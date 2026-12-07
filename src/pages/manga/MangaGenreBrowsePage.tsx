@@ -1,3 +1,6 @@
+import { useAppThemePresentation } from '@/hooks/ui/useAppThemePresentation';
+import { CinemaLoading } from '@/themes/cinema/CinemaLoading';
+import { CinemaReadingCatalogHeading, CinemaReadingCatalogGrid } from '@/themes/cinema/CinemaReadingCatalog';
 import uiI18n from '@/lib/uiI18n';
 import { useUiTranslation } from '@/hooks/ui/useUiTranslation';
 import { normalizeCatalogSort, preservesCatalogPageOrder } from '@/core/content/catalog-sort';
@@ -65,7 +68,8 @@ import {
 import { mangaSearchItemToPosterItem } from '@/components/manga/mangaPosterItem';
 import { TagGroupCloud, type TagCloudGroup } from '@/components/manga/TagGroupCloud';
 import { Input } from '@/components/ui/input';
-import { getMangaTagOptions } from '@/core/content/manga-tag-search';
+import { getMangaTagOptions, mangaTagCatalogName, type MangaTagSource } from '@/core/content/manga-tag-search';
+import { getAdultMode, getContentModeCacheKey } from '@/lib/adultMode';
 import { cn } from '@/lib/utils';
 import { useIsDesktopApp } from '@/hooks/ui/useIsNativeApp';
 import { useContentSafetySettings } from '@/hooks/user/useContentSafetySettings';
@@ -225,9 +229,8 @@ function normalizeOrigin(value: string | null): MangaOriginFilter {
   return 'all';
 }
 
-type MangaTagSource = 'anilist' | 'mangabaka';
-
 function normalizeTagSource(value: string | null): MangaTagSource {
+  if (value === 'pornhwadb' && getAdultMode() === 'adult') return 'pornhwadb';
   return String(value || '').trim().toLowerCase() === 'mangabaka' ? 'mangabaka' : 'anilist';
 }
 
@@ -305,7 +308,7 @@ async function fetchGenreCatalogPage(args: CatalogPageArgs): Promise<MangaSearch
   } = args;
   // Tag search runs its own AniList/MangaBaka path (mode is ignored there,
   // but genre/type/origin/adult still scope it).
-  const tagOptions = tags.length > 0 ? { tags, tagSource } : {};
+  const tagOptions = tags.length > 0 || tagSource === 'pornhwadb' ? { tags, tagSource } : {};
 
   const isAdultGenre = genre === HENTAI_GENRE;
   const statuses = mangaStatus !== 'all' ? [mangaStatus] : undefined;
@@ -401,6 +404,7 @@ async function fetchGenreCatalogPage(args: CatalogPageArgs): Promise<MangaSearch
 }
 
 export default function MangaGenreBrowsePage() {
+  const cinema = useAppThemePresentation() === 'cinema';
   useUiTranslation();
   const navigate = useNavigate();
   const { openSettings } = useSettingsModal();
@@ -430,7 +434,7 @@ export default function MangaGenreBrowsePage() {
   const minYear = parsePositiveNumberParam(searchParams.get('minYear'));
   const minScore = parsePositiveNumberParam(searchParams.get('minScore'));
   const minChapters = parsePositiveNumberParam(searchParams.get('minChapters'));
-  const selectedTags = normalizeTags(searchParams.get('tags'));
+  const selectedTags = searchParams.get('tagSource') === 'pornhwadb' && !canShowAdultEverywhere ? [] : normalizeTags(searchParams.get('tags'));
   const tagSource = normalizeTagSource(searchParams.get('tagSource'));
   const [tagsOpen, setTagsOpen] = useState(selectedTags.length > 0);
   const [tagSearch, setTagSearch] = useState('');
@@ -438,7 +442,7 @@ export default function MangaGenreBrowsePage() {
   // Tag catalog for the picker (AniList or MangaBaka). Cached indefinitely —
   // taxonomies barely move — and only fetched once the picker opens.
   const { data: tagOptions = [], isLoading: tagsLoading } = useQuery({
-    queryKey: ['manga-tag-options', tagSource],
+    queryKey: ['manga-tag-options', tagSource, getContentModeCacheKey()],
     queryFn: () => getMangaTagOptions(tagSource),
     enabled: tagsOpen || selectedTags.length > 0,
     staleTime: 24 * 60 * 60 * 1000,
@@ -799,17 +803,17 @@ export default function MangaGenreBrowsePage() {
   );
 
   return (
-    <div className="min-h-screen overflow-x-hidden bg-background text-foreground">
-      <Background />
-      <Sidebar />
+    <div className="min-h-screen overflow-x-clip bg-background text-foreground">
+      {!cinema && <><Background /><Sidebar /></>}
 
       <main
-        className={cn(
+        className={cinema ? 'cinema-page cinema-browse cinema-width relative z-10' : cn(
           'relative z-10 mx-auto max-w-[1800px] px-4 py-6 pb-24 sm:px-6 md:pb-6',
           isDesktopApp ? 'md:pl-6' : 'md:pl-32',
         )}
       >
         <Header />
+        {cinema ? <CinemaReadingCatalogHeading kind="manga" heading={heading} /> : (
         <section className="relative mt-2 overflow-hidden rounded-[2rem] border border-white/[0.07] bg-card">
           {/* The accent cast of the anime hero, without its banner backdrop —
               manga rows carry no banner art, so the panel supplies the colour. */}
@@ -857,7 +861,9 @@ export default function MangaGenreBrowsePage() {
             </div>
           </div>
         </section>
-        <div ref={gridTop} className="scroll-mt-6 pt-12">
+        )}
+        <div ref={gridTop} className={cn("scroll-mt-6", !cinema && "pt-12")}>
+          {!cinema && (
           <SectionHeading
             eyebrow={activeGenre ? 'Genre' : 'Discover'}
             title={activeGenre ? uiI18n.t('app.i18n_value_0_titles_8cbe4089', { value0: headingGenre }) : uiI18n.t('app.all_titles_38b6e60e')}
@@ -869,6 +875,7 @@ export default function MangaGenreBrowsePage() {
                 : undefined
             }
           />
+          )}
 
           <PillGroup
             className="mt-6"
@@ -1014,7 +1021,7 @@ export default function MangaGenreBrowsePage() {
               </button>
 
               <div className="flex rounded-full border border-white/10 bg-white/[0.02] p-0.5">
-                {(['anilist', 'mangabaka'] as const).map((source) => (
+                {(['anilist', 'mangabaka', ...(canShowAdultEverywhere ? ['pornhwadb'] : [])] as MangaTagSource[]).map((source) => (
                   <button
                     key={source}
                     type="button"
@@ -1033,7 +1040,7 @@ export default function MangaGenreBrowsePage() {
                         : 'text-muted-foreground hover:text-foreground',
                     )}
                   >
-                    {source === 'anilist' ? uiI18n.t('app.anilist_c03a6787') : uiI18n.t('app.mangabaka_c4dfa49b')}
+                    {source === 'pornhwadb' ? 'PornhwaDB' : source === 'anilist' ? uiI18n.t('app.anilist_c03a6787') : uiI18n.t('app.mangabaka_c4dfa49b')}
                   </button>
                 ))}
               </div>
@@ -1057,7 +1064,7 @@ export default function MangaGenreBrowsePage() {
                 <Input
                   value={tagSearch}
                   onChange={(event) => setTagSearch(event.target.value)}
-                  placeholder={uiI18n.t('app.search_i18n_value_0_tags_71e73aa6', { value0: tagSource === 'anilist' ? 'AniList' : 'MangaBaka' })}
+                  placeholder={uiI18n.t('app.search_i18n_value_0_tags_71e73aa6', { value0: mangaTagCatalogName(tagSource) })}
                   className="h-9 rounded-xl border-white/10 bg-background/80 text-xs focus:border-primary/50"
                 />
                 {tagsLoading ? (
@@ -1114,7 +1121,7 @@ export default function MangaGenreBrowsePage() {
                 </button>
               </div>
             ) : isInitialLoading ? (
-              <PosterGridSkeleton />
+              cinema ? <CinemaLoading /> : <PosterGridSkeleton />
             ) : discoverQuery.isError ? (
               <div className="flex flex-col items-center justify-center rounded-3xl border border-destructive/25 bg-destructive/[0.06] px-6 py-20 text-center">
                 <TriangleAlert className="h-9 w-9 text-destructive" />
@@ -1147,6 +1154,8 @@ export default function MangaGenreBrowsePage() {
                   </button>
                 )}
               </div>
+            ) : cinema ? (
+              <CinemaReadingCatalogGrid posters={posters} busy={discoverQuery.isFetching} />
             ) : (
               /* No `preview`: the hover video resolves against an AniList anime id,
                  and manga ids live in a different namespace. See `PosterItem`. */

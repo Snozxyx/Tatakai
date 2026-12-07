@@ -1,6 +1,6 @@
 import uiI18n from '@/lib/uiI18n';
 import { useUiTranslation } from '@/hooks/ui/useUiTranslation';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useMutation, useQueryClient, type QueryFilters } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
 import { moderateContent, getViolationMessage } from '@/lib/autoModeration';
@@ -264,7 +264,11 @@ export function useCreateForumPost() {
     // ['feed', ...] (see useFeed) — NOT ['forum_posts'] — so we must touch both.
     onMutate: async (post) => {
       if (post.image_url) return { snapshots: [] as Array<[readonly unknown[], unknown]> };
-      await queryClient.cancelQueries({ queryKey: ['feed'] });
+      const optimisticFeedFilters: QueryFilters = {
+        queryKey: ['feed'],
+        predicate: query => query.queryKey[1] !== 'title-posts',
+      };
+      await queryClient.cancelQueries(optimisticFeedFilters);
 
       const nowIso = new Date().toISOString();
       const optimisticPost = {
@@ -317,7 +321,7 @@ export function useCreateForumPost() {
 
       // Insert into the first page of every matching feed query.
       const snapshots: Array<[readonly unknown[], unknown]> = [];
-      const queries = queryClient.getQueryCache().findAll({ queryKey: ['feed'] });
+      const queries = queryClient.getQueryCache().findAll(optimisticFeedFilters);
       for (const q of queries) {
         const data = q.state.data as any;
         snapshots.push([q.queryKey, data]);
@@ -596,6 +600,7 @@ export function useApproveForumPost() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['pending_forum_posts'] });
       queryClient.invalidateQueries({ queryKey: ['forum_posts'] });
+      queryClient.invalidateQueries({ queryKey: ['feed', 'title-posts'] });
       queryClient.invalidateQueries({ queryKey: ['admin_logs'] });
     },
   });
@@ -631,6 +636,7 @@ export function useRejectForumPost() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['pending_forum_posts'] });
       queryClient.invalidateQueries({ queryKey: ['forum_posts'] });
+      queryClient.invalidateQueries({ queryKey: ['feed', 'title-posts'] });
       queryClient.invalidateQueries({ queryKey: ['admin_logs'] });
     },
   });

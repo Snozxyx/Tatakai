@@ -1,11 +1,15 @@
 import { MediaCardFrame } from "@/components/MediaCardFrame";
 import { cn } from "@/lib/utils";
+import { useAppThemePresentation } from '@/hooks/ui/useAppThemePresentation';
+import { CinemaLoading } from '@/themes/cinema/CinemaLoading';
 
 interface SkeletonProps {
   className?: string;
 }
 
 export function Skeleton({ className }: SkeletonProps) {
+  const cinema = useAppThemePresentation() === 'cinema';
+  if (cinema) return <CinemaLoading placeholder />;
   return (
     <div
       className={cn(
@@ -23,12 +27,16 @@ export function Skeleton({ className }: SkeletonProps) {
  * Callers pass width through `className`, which it used not to accept.
  */
 export function CardSkeleton({ className }: SkeletonProps) {
+  const cinema = useAppThemePresentation() === 'cinema';
+  if (cinema) return <CinemaLoading placeholder />;
   return <MediaCardFrame title="" className={className} aria-hidden
     poster={<Skeleton className="h-full w-full rounded-2xl" />}
     metadata={<Skeleton className="h-3 w-1/2" />} />;
 }
 
 export function HeroSkeleton() {
+  const cinema = useAppThemePresentation() === 'cinema';
+  if (cinema) return <CinemaLoading />;
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
       <div className="lg:col-span-5 space-y-6">

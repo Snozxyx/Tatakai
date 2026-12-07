@@ -1,6 +1,8 @@
 import uiI18n from '@/lib/uiI18n';
 import { contentModePath, getAdultMode } from '@/lib/adultMode';
 import { useUiTranslation } from '@/hooks/ui/useUiTranslation';
+import { useAppThemePresentation } from '@/hooks/ui/useAppThemePresentation';
+import { useCinemaNavigation } from '@/themes/cinema/navigationContext';
 import {
   Download,
   Heart,
@@ -139,6 +141,8 @@ function MobileDownloadsButton({ active, onClick }: { active: boolean; onClick: 
 
 export function MobileNav() {
   useUiTranslation();
+  const morpher = useAppThemePresentation() === 'morpher';
+  const cinema = useCinemaNavigation();
   const { t } = useTranslation();
   const location = useLocation();
   const navigate = useNavigate();
@@ -315,6 +319,6 @@ export function MobileNav() {
   // Render using portal to ensure it's at the body level. Hidden from the
   // tablet breakpoint up by the container's own `md:hidden` — at that width the
   // app uses the web floating sidebar instead.
-  return typeof document !== 'undefined' ? createPortal(navContent, document.body) : navContent;
+  return cinema || morpher ? null : typeof document !== 'undefined' ? createPortal(navContent, document.body) : navContent;
 }
 

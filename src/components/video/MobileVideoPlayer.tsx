@@ -5,9 +5,15 @@ import { useUiTranslation } from '@/hooks/ui/useUiTranslation';
 import { ExternalPlayerButton } from './controls/ExternalPlayerButton';
 import { importAssFonts } from '@/core/player/ass-fonts';
 import { useAssSubtitle } from './hooks/useAssSubtitle';
+import { BitmapSubtitleOverlay, selectedBitmapSubtitle } from './overlays/BitmapSubtitleOverlay';
 import { AssSubtitleOverlay } from './overlays/AssSubtitleOverlay';
-import { uploadSubtitle, fetchSubtitle, decodeSubtitle } from '@/core/player/subtitle-service';
+import { uploadSubtitleSelection, requestSubtitleFrameRate, fetchSubtitle, decodeSubtitle, SUBTITLE_FILE_TYPES } from '@/core/player/subtitle-service';
 import { usePlaybackCoordinator } from '@/core/player/usePlaybackCoordinator';
+import { PlaybackSurface } from './PlaybackSurface';
+import { useMediaSession } from './hooks/useMediaSession';
+import { useVideoPiP } from './hooks/useVideoPiP';
+import { MiniplayerButton } from './controls/MiniplayerButton';
+import { useAnime4KRestore } from './hooks/useAnime4KRestore';
 import { OptionalVidstackPlayer } from './OptionalVidstackPlayer';
 import { useMobileCloudProxy } from './hooks/useMobileCloudProxy';
 import { createPlaybackWatchdog } from '@/core/player/playback-watchdog';
@@ -58,6 +64,9 @@ import { selectPreferredSource } from "@/lib/video/preferredSource";
 import { triggerHaptic } from "@/lib/haptics";
 import { useActiveCues } from "./hooks/useActiveCues";
 import { useSubtitleTranslation } from "./hooks/useSubtitleTranslation";
+import { useSingleSubtitleTrack } from './hooks/useSingleSubtitleTrack';
+import { resolveSubtitleSelection, uniqueSubtitleTracks } from '@/core/player/subtitle-selection';
+import { normalizeMediaLanguage, preferredAudioTrack, preferredSubtitleTrack } from '@/lib/mediaLanguage';
 import { useSubtitlePretranslation } from "./hooks/useSubtitlePretranslation";
 import { useAmbientMode } from "./hooks/usePlayerEnhancements";
 import "./mobile-player.css";
@@ -75,6 +84,8 @@ import { createNativeHlsLoader } from "@/core/extensions/mobile/nativeHlsLoader"
 import { DownloadButton } from "./controls/DownloadButton";
 import { lockFullscreenAncestors } from "./fullscreenAncestors";
 import { loadMobileConfig } from '@/hooks/ui/useMobileConfig';
+import { useFoldableViewport } from '@/hooks/ui/useFoldableViewport';
+import { usableViewportRect } from '@/lib/viewportSegments';
 import { configureMobilePlayback, cancelMobilePrefetch } from '@/core/mobile/localProxyNative';
 
 interface MobileVideoPlayerProps {
@@ -111,40 +122,6 @@ interface MobileVideoPlayerProps {
 // formatTime + subtitle helper functions moved to @/core/player/*
 // Quality selection helper lives in @/lib/video/preferredSource.
 
-function normalizeSubtitleLanguage(value?: string): string {
-  const normalized = String(value || '').trim().toLowerCase();
-  if (!normalized) return '';
-  if (normalized === 'en' || normalized.startsWith('eng') || normalized.includes('english')) return 'en';
-  if (normalized === 'es' || normalized.startsWith('spa') || normalized.includes('spanish') || normalized.includes('espanol')) return 'es';
-  if (normalized === 'fr' || normalized.startsWith('fra') || normalized.startsWith('fre') || normalized.includes('french')) return 'fr';
-  if (normalized === 'de' || normalized.startsWith('deu') || normalized.startsWith('ger') || normalized.includes('german')) return 'de';
-  if (normalized === 'ja' || normalized.startsWith('jpn') || normalized.includes('japanese')) return 'ja';
-  if (normalized === 'pt' || normalized.startsWith('por') || normalized.includes('portuguese')) return 'pt';
-  if (normalized === 'ar' || normalized.startsWith('ara') || normalized.includes('arabic')) return 'ar';
-  if (normalized === 'hi' || normalized.startsWith('hin') || normalized.includes('hindi')) return 'hi';
-  if (normalized.length >= 2) return normalized.slice(0, 2);
-  return normalized;
-}
-
-function subtitleMatchesPreference(subtitle: { lang?: string; label?: string }, preference: string): boolean {
-  const normalizedPreference = String(preference || '').trim().toLowerCase();
-  const language = normalizeSubtitleLanguage(subtitle.lang);
-  const label = String(subtitle.label || '').toLowerCase();
-  const combined = `${String(subtitle.lang || '').toLowerCase()} ${label}`;
-
-  if (normalizedPreference === 'english') return language === 'en' || combined.includes('english') || combined.includes('eng');
-  if (normalizedPreference === 'spanish') return language === 'es' || combined.includes('spanish') || combined.includes('espanol');
-  if (normalizedPreference === 'french') return language === 'fr' || combined.includes('french');
-  if (normalizedPreference === 'german') return language === 'de' || combined.includes('german');
-  if (normalizedPreference === 'japanese') return language === 'ja' || combined.includes('japanese');
-  if (normalizedPreference === 'portuguese') return language === 'pt' || combined.includes('portuguese');
-  if (normalizedPreference === 'arabic') return language === 'ar' || combined.includes('arabic');
-  if (normalizedPreference === 'hindi') return language === 'hi' || combined.includes('hindi');
-  if (normalizedPreference.length === 2) return language === normalizedPreference;
-
-  return combined.includes(normalizedPreference);
-}
-
 type SkipSegment = {
   startTime: number;
   endTime: number;
@@ -169,13 +146,18 @@ const STALL_TIMEOUT_MS = 6_000;
 export const MOBILE_PLAYER_FULLSCREEN_CLASS = 'mobile-player-fullscreen';
 export const MOBILE_PLAYER_FULLSCREEN_EVENT = 'tatakai-mobile-player-fullscreen';
 
+import { useAppThemePresentation } from '@/hooks/ui/useAppThemePresentation';
+import { CinemaLoading } from '@/themes/cinema/CinemaLoading';
+
+const EMPTY_SUBTITLES: NonNullable<MobileVideoPlayerProps['subtitles']> = [];
+
 export function MobileVideoPlayer(props: MobileVideoPlayerProps) {
-  return <OptionalVidstackPlayer {...props}><OptionalJWPlayer {...props}><BuiltinMobileVideoPlayer {...props} /></OptionalJWPlayer></OptionalVidstackPlayer>;
+  return <PlaybackSurface><OptionalVidstackPlayer {...props}><OptionalJWPlayer {...props}><BuiltinMobileVideoPlayer {...props} /></OptionalJWPlayer></OptionalVidstackPlayer></PlaybackSurface>;
 }
 
 function BuiltinMobileVideoPlayer({
   sources,
-  subtitles: providedSubtitles = [],
+  subtitles: providedSubtitles = EMPTY_SUBTITLES,
   headers,
   poster,
   onError,
@@ -202,12 +184,13 @@ function BuiltinMobileVideoPlayer({
   torrentUrl,
 }: MobileVideoPlayerProps) {
   useUiTranslation();
+  const cinema = useAppThemePresentation() === 'cinema';
   const [uploadedSubtitles, setUploadedSubtitles] = useState<Array<{ url: string; lang: string; label?: string; assContent?: string }>>([]);
-  const uploadedUrls = useRef<string[]>([]);
+  const disposeUploads = useRef<Array<() => void>>([]);
   const subtitleUploadInput = useRef<HTMLInputElement>(null);
-  const subtitles = useMemo(() => [...providedSubtitles, ...uploadedSubtitles], [providedSubtitles, uploadedSubtitles]);
-  const { t } = useTranslation();
-  useEffect(() => () => { uploadedUrls.current.forEach(url => URL.revokeObjectURL(url)); }, []);
+  const subtitles = useMemo(() => uniqueSubtitleTracks([...providedSubtitles, ...uploadedSubtitles]), [providedSubtitles, uploadedSubtitles]);
+  const { t, i18n } = useTranslation();
+  useEffect(() => () => { disposeUploads.current.forEach(dispose => dispose()); }, []);
   const videoRef = useRef<HTMLVideoElement>(null);
   const { coordinator: playbackCoordinator, report: reportProgress } = usePlaybackCoordinator({
     mediaId: animeId, episodeId: episodeId || (episodeNumber != null ? String(episodeNumber) : undefined),
@@ -327,7 +310,9 @@ function BuiltinMobileVideoPlayer({
   const recoveringRef = useRef(false);
   const recoverRef = useRef<(() => void) | null>(null);
   const metadataAutoplayCleanup = useRef<(() => void) | null>(null);
-  const [currentSubtitle, setCurrentSubtitle] = useState<string>(settings.subtitleLanguage);
+  const [subtitleChoice, setSubtitleChoice] = useState<string>();
+  const currentSubtitle = resolveSubtitleSelection(subtitles, subtitleChoice ?? settings.subtitleLanguage, settings.subtitleLanguage, i18n.language || 'en');
+  useEffect(() => setSubtitleChoice(undefined), [episodeId, episodeNumber, settings.subtitleLanguage]);
   const [settingsTab, setSettingsTab] = useState<'playback' | 'subtitles'>('playback');
   const [showFullSettings, setShowFullSettings] = useState(false);
   const [isLocked, setIsLocked] = useState(false);
@@ -388,6 +373,15 @@ function BuiltinMobileVideoPlayer({
     [sources, settings.defaultQuality],
   );
   const sourceUrlKey = currentSource?.url || '';
+  const restoreCanvas = useRef<HTMLCanvasElement>(null);
+  const restoredVideo = useAnime4KRestore(videoRef, restoreCanvas,
+    settings.videoEnhancementEngine === 'anime4k' ? 'light' : 'off', sourceUrlKey);
+  const { toggleMini, isMini } = useVideoPiP({
+    videoRef, isPlaying, isFullscreen, automatic: settings.autoPictureInPicture,
+    automaticMiniplayer: settings.autoMiniplayer, mediaKey: sourceUrlKey,
+  });
+  useMediaSession(videoRef, { title: animeName, episode: episodeTitle || (episodeNumber ? 'Episode ' + episodeNumber : undefined),
+    poster: animePoster || poster, next: onEpisodeEnd }, sourceUrlKey);
   const currentSourceRef = useRef(currentSource);
   currentSourceRef.current = currentSource;
   const onPlaybackErrorRef = useRef(onError);
@@ -509,16 +503,15 @@ function BuiltinMobileVideoPlayer({
     }
   }, [settings.volume]);
 
-  useEffect(() => {
-    setCurrentSubtitle(settings.subtitleLanguage);
-  }, [settings.subtitleLanguage]);
+  useSingleSubtitleTrack(videoRef, currentSubtitle, sourceUrlKey, subtitleBlobs);
 
   // Custom subtitle overlay (desktop parity): tracks run in "hidden" mode and
   // we paint active cues ourselves so size/font/color/BG/position/offset apply.
-  const assSubtitle = useAssSubtitle(subtitles, currentSubtitle, playbackReferer, playbackUserAgent);
+  const assSubtitle = useAssSubtitle(subtitles, currentSubtitle, playbackReferer, playbackUserAgent, settings);
+  const bitmapSubtitle = selectedBitmapSubtitle(subtitles, currentSubtitle);
   const activeCueLines = useActiveCues(videoRef, `${sourceUrlKey}|${currentSubtitle}`, settings.subtitleOffset);
   useSubtitlePretranslation(videoRef, `${sourceUrlKey}|${currentSubtitle}`);
-  const translatedCues = useSubtitleTranslation(activeCueLines);
+  const translatedCues = useSubtitleTranslation(activeCueLines, sourceUrlKey + "|" + currentSubtitle);
   const displayCueLines =
     translatedCues.lines && translatedCues.lines.length === activeCueLines.length
       ? translatedCues.lines
@@ -527,49 +520,6 @@ function BuiltinMobileVideoPlayer({
   useEffect(() => {
     void ensureCustomSubtitleFontLoaded();
   }, []);
-
-  useEffect(() => {
-    const video = videoRef.current;
-    if (!video) return;
-
-    const applySubtitleMode = () => {
-      const tracks = video.textTracks;
-      if (!tracks || tracks.length === 0) return;
-
-      let selectedIndex = -1;
-
-      if (currentSubtitle !== 'off') {
-        if (currentSubtitle === 'auto') {
-          const englishIndex = subtitles.findIndex((sub) => {
-            return subtitleMatchesPreference(sub, 'english');
-          });
-          selectedIndex = englishIndex >= 0 ? englishIndex : 0;
-        } else {
-          selectedIndex = subtitles.findIndex((sub, idx) => getSubtitleSelectionKey(sub, idx) === currentSubtitle);
-
-          if (selectedIndex < 0) {
-            const key = currentSubtitle.toLowerCase();
-            selectedIndex = subtitles.findIndex((sub) => {
-              return subtitleMatchesPreference(sub, key);
-            });
-          }
-        }
-      }
-
-      // "hidden" (not "showing") so the browser parses cues + fires cuechange
-      // but doesn't paint them — the custom overlay paints styled cues above.
-      for (let i = 0; i < tracks.length; i += 1) {
-        tracks[i].mode = i === selectedIndex ? 'hidden' : 'disabled';
-      }
-    };
-
-    applySubtitleMode();
-    video.addEventListener('loadedmetadata', applySubtitleMode);
-
-    return () => {
-      video.removeEventListener('loadedmetadata', applySubtitleMode);
-    };
-  }, [currentSubtitle, subtitles, subtitleBlobs]);
 
   // Desktop-parity playback modes: loop / sleep timer / stable volume.
   useEffect(() => {
@@ -987,7 +937,8 @@ function BuiltinMobileVideoPlayer({
         hls.on(Hls.Events.MANIFEST_PARSED, () => {
           syncAudioTracks();
           if (preferredAudioRef.current !== 'auto') {
-            const preferred = hls.audioTracks.findIndex(track => String(track.lang || '').toLowerCase().split('-')[0] === preferredAudioRef.current);
+            const matched = preferredAudioTrack(hls.audioTracks.map(track => ({ ...track, label: track.name })), preferredAudioRef.current);
+            const preferred = matched ? hls.audioTracks.findIndex(track => track.id === matched.id) : -1;
             if (preferred >= 0) { hls.audioTrack = preferred; setCurrentHlsAudioTrack(preferred); }
           }
           if (resumePosition > 0) {
@@ -1245,15 +1196,10 @@ function BuiltinMobileVideoPlayer({
     };
 
     setSubtitleBlobs({});
-    // English (or the user's preferred) first, rest in background — the
-    // selected track is almost always English, so prioritize it.
+    const preferred = preferredSubtitleTrack(subtitles, settings.subtitleLanguage, i18n.language || 'en');
     const ordered = subtitles
       .map((sub, i) => ({ sub, i }))
-      .sort((a, b) => {
-        const aEn = subtitleMatchesPreference(a.sub, 'english') ? 0 : 1;
-        const bEn = subtitleMatchesPreference(b.sub, 'english') ? 0 : 1;
-        return aEn - bEn || a.i - b.i;
-      });
+      .sort((a, b) => Number(b.sub === preferred) - Number(a.sub === preferred) || a.i - b.i);
     let idx = 0;
     const CONCURRENCY = 4;
     const worker = async () => {
@@ -1281,19 +1227,6 @@ function BuiltinMobileVideoPlayer({
       });
     };
   }, [subtitleRequestKey, playbackReferer, playbackUserAgent, isOffline, nativeMobile]);
-
-  useEffect(() => {
-    if (!subtitles.length || currentSubtitle === 'off') return;
-
-    const keys = subtitles.map((sub, idx) => getSubtitleSelectionKey(sub, idx));
-    if (keys.includes(currentSubtitle)) return;
-
-    const englishIndex = subtitles.findIndex((sub) => {
-      return subtitleMatchesPreference(sub, 'english');
-    });
-    const fallbackIndex = englishIndex >= 0 ? englishIndex : 0;
-    setCurrentSubtitle(getSubtitleSelectionKey(subtitles[fallbackIndex], fallbackIndex));
-  }, [subtitles, currentSubtitle]);
 
   // Video event handlers
   useEffect(() => {
@@ -1636,6 +1569,7 @@ function BuiltinMobileVideoPlayer({
     };
   }, [clearFullscreenStyles, unlockOrientation]);
 
+  const foldableViewport = useFoldableViewport();
   // WKWebView can report a layout viewport wider than the visible landscape
   // surface. Keep the fixed box aligned to the visual viewport after rotation.
   useEffect(() => {
@@ -1644,10 +1578,14 @@ function BuiltinMobileVideoPlayer({
     if (!container) return;
     const viewport = window.visualViewport;
     const syncViewport = () => {
-      container.style.setProperty('--player-viewport-width', `${viewport?.width ?? window.innerWidth}px`);
-      container.style.setProperty('--player-viewport-height', `${viewport?.height ?? window.innerHeight}px`);
-      container.style.setProperty('--player-viewport-left', `${viewport?.offsetLeft ?? 0}px`);
-      container.style.setProperty('--player-viewport-top', `${viewport?.offsetTop ?? 0}px`);
+      const bounds = usableViewportRect({
+        width: viewport?.width ?? window.innerWidth, height: viewport?.height ?? window.innerHeight,
+        left: viewport?.offsetLeft ?? 0, top: viewport?.offsetTop ?? 0,
+      }, foldableViewport);
+      container.style.setProperty('--player-viewport-width', `${bounds.width}px`);
+      container.style.setProperty('--player-viewport-height', `${bounds.height}px`);
+      container.style.setProperty('--player-viewport-left', `${bounds.left}px`);
+      container.style.setProperty('--player-viewport-top', `${bounds.top}px`);
     };
     syncViewport();
     window.addEventListener('resize', syncViewport);
@@ -1659,7 +1597,7 @@ function BuiltinMobileVideoPlayer({
       viewport?.removeEventListener('scroll', syncViewport);
       for (const property of ['width', 'height', 'left', 'top']) container.style.removeProperty(`--player-viewport-${property}`);
     };
-  }, [isFullscreen]);
+  }, [isFullscreen, foldableViewport]);
 
   useEffect(() => {
     return () => {
@@ -1821,7 +1759,7 @@ function BuiltinMobileVideoPlayer({
   // Subtitle change
   const handleSubtitleChange = (lang: string) => {
     void triggerHaptic('select');
-    setCurrentSubtitle(lang);
+    setSubtitleChoice(lang);
   };
 
   // HLS alternate-audio switch (desktop Audio-tab parity).
@@ -1970,17 +1908,20 @@ function BuiltinMobileVideoPlayer({
             key={subtitleKey}
             kind="subtitles"
             label={sub.label || sub.lang}
-            srcLang={sub.lang}
+            srcLang={normalizeMediaLanguage(sub.lang) || "und"}
             src={src}
-            default={subtitleKey === currentSubtitle}
+            data-subtitle-selection={subtitleKey}
           />
         )})}
       </video>
       </div>
 
-      <AssSubtitleOverlay videoRef={videoRef} subtitle={assSubtitle} offset={settings.subtitleOffset} mediaKey={sourceUrlKey} />
+      <canvas ref={restoreCanvas} data-anime4k aria-hidden="true"
+        className="pointer-events-none absolute inset-0 h-full w-full object-contain" style={{ visibility: restoredVideo ? 'visible' : 'hidden' }} />
+      <AssSubtitleOverlay videoRef={videoRef} subtitle={bitmapSubtitle || translatedCues.lines ? null : assSubtitle} offset={settings.subtitleOffset} mediaKey={sourceUrlKey} />
+      <BitmapSubtitleOverlay videoRef={videoRef} source={bitmapSubtitle} offset={settings.subtitleOffset} mediaKey={sourceUrlKey} />
       {/* Custom styled subtitles — desktop parity (size/font/color/BG/position). */}
-      {!assSubtitle && activeCueLines.length > 0 && currentSubtitle !== 'off' && (
+      {!bitmapSubtitle && (!assSubtitle || translatedCues.lines) && displayCueLines.length > 0 && currentSubtitle !== 'off' && (
         <div
           className="pointer-events-none absolute inset-x-0 z-20 flex flex-col items-center gap-1 px-4 text-center"
           style={{ bottom: `${12 + Math.min(settings.subtitlePosition * 3, 60) + (showControls ? 48 : 0)}px` }}
@@ -1997,7 +1938,7 @@ function BuiltinMobileVideoPlayer({
       {/* Loading Overlay */}
       {isPlaybackLoading && (!showControls || isLocked) && (
         <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center bg-black/30">
-          <Loader2 className="w-16 h-16 text-primary animate-spin" />
+          {cinema ? <CinemaLoading /> : <Loader2 className="w-16 h-16 text-primary animate-spin" />}
         </div>
       )}
 
@@ -2113,7 +2054,7 @@ function BuiltinMobileVideoPlayer({
               className="p-5 rounded-full bg-primary backdrop-blur-md active:scale-95 transition-transform shadow-2xl border-2 border-white/20"
             >
               {isPlaybackLoading ? (
-                <Loader2 className="w-10 h-10 text-white animate-spin" aria-hidden="true" />
+                cinema ? <span className="min-w-10 text-xs text-primary-foreground">{t('common.loading')}</span> : <Loader2 className="w-10 h-10 text-white animate-spin" aria-hidden="true" />
               ) : isPlaying ? (
                 <Pause className="w-10 h-10 text-white" />
               ) : (
@@ -2151,6 +2092,7 @@ function BuiltinMobileVideoPlayer({
               </span>
 
               <div className="flex min-w-0 flex-wrap items-center justify-end gap-2">
+                {!isFullscreen && <MiniplayerButton active={isMini} onClick={toggleMini} className="size-11 rounded-full border border-white/10 bg-white/10" />}
                 <button
                   type="button"
                   onClick={() => { setSettingsTab('subtitles'); setShowFullSettings(true); }}
@@ -2163,12 +2105,16 @@ function BuiltinMobileVideoPlayer({
                 {/* Settings — full desktop-parity sheet, bottom-sheet on mobile */}
                 {nativeMobile && <ExternalPlayerButton videoRef={videoRef} externalPlayerPath={null} currentSourceUrl={currentSource?.url}
                   isPlaying={isPlaying} animeName={animeName} episodeNumber={episodeNumber} onSaveProgress={() => playbackCoordinator.flush()} headers={headers} subtitles={subtitles} />}
-                  <input ref={subtitleUploadInput} type="file" accept=".srt,.ass,.ssa,.vtt" className="sr-only" aria-label={t('migration.uploadSubtitle')} onChange={async event => {
-                    const file = event.target.files?.[0]; if (!file) return;
+                  <input ref={subtitleUploadInput} type="file" multiple accept={SUBTITLE_FILE_TYPES} className="sr-only" aria-label={t('migration.uploadSubtitle')} onChange={async event => {
                     const input = event.currentTarget;
-                    try { const sub = await uploadSubtitle(file); uploadedUrls.current.push(sub.url); setUploadedSubtitles(previous => [...previous, sub]); setCurrentSubtitle(getSubtitleSelectionKey(sub, subtitles.length)); }
-                    catch (error) { toast.error(error instanceof Error ? error.message : t('migration.subtitleFailed')); }
-                    input.value = '';
+                    try {
+                      const sub = await uploadSubtitleSelection(Array.from(input.files || []), { requestFrameRate: () => requestSubtitleFrameRate(videoRef.current) });
+                      if (!sub) return;
+                      disposeUploads.current.push(sub.dispose);
+                      setUploadedSubtitles(previous => [...previous, sub]);
+                      setSubtitleChoice(getSubtitleSelectionKey(sub, subtitles.length));
+                    } catch (error) { toast.error(error instanceof Error ? error.message : t('migration.subtitleFailed')); }
+                    finally { input.value = ''; }
                   }} />
                   <label className="flex min-h-11 cursor-pointer items-center px-2 text-xs text-white/80" aria-label="Add ASS fonts">Fonts
                     <input type="file" multiple accept=".ttf,.otf,.woff,.woff2" className="sr-only" onChange={async event=>{

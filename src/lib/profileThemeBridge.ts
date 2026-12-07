@@ -3,6 +3,9 @@ export function profileThemeBridge(nonce: string): string {
   return `
 const token=${JSON.stringify(nonce)};
 const send=(value)=>parent.postMessage({channel:'tatakai-profile-theme',token,...value},'*');
+document.currentScript?.remove();
+const themeStyle=document.getElementById('tatakai-profile-theme-css');
+let renderedHtml=document.body.innerHTML;
 const badgeTarget=event=>event.target instanceof Element?event.target.closest('[data-profile-badge]'):null;
 let hoverTimer;
 const hideBadge=()=>{clearTimeout(hoverTimer);send({action:'badge-hide'});};
@@ -26,5 +29,14 @@ document.addEventListener('click',event=>{
   else{event.preventDefault();send({action:target.getAttribute('data-profile-action')});}
 });
 const measure=()=>send({action:'resize',height:Math.max(document.body.scrollHeight,document.documentElement.scrollHeight)});
-new ResizeObserver(measure).observe(document.body);window.addEventListener('load',measure);measure();`;
+window.addEventListener('message',event=>{
+  const update=event.data;
+  if(event.source!==parent||update?.channel!=='tatakai-profile-theme'||update.token!==token||update.action!=='render'||typeof update.html!=='string'||typeof update.css!=='string')return;
+  if(themeStyle&&themeStyle.textContent!==update.css)themeStyle.textContent=update.css;
+  if(renderedHtml!==update.html){hideBadge();document.body.innerHTML=update.html;renderedHtml=update.html;}
+  measure();send({action:'rendered',revision:update.revision});
+});
+if(typeof ResizeObserver==='function')new ResizeObserver(measure).observe(document.body);
+window.addEventListener('resize',measure);window.addEventListener('load',measure);document.addEventListener('load',measure,true);
+measure();send({action:'ready'});`;
 }

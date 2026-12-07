@@ -1,3 +1,6 @@
+import { useAppThemePresentation } from '@/hooks/ui/useAppThemePresentation';
+import { CinemaLoading } from '@/themes/cinema/CinemaLoading';
+import { CinemaReadingCatalogHeading, CinemaReadingCatalogGrid } from '@/themes/cinema/CinemaReadingCatalog';
 import { selectReadingTitle } from '@/lib/titleLanguage';
 import uiI18n from '@/lib/uiI18n';
 import { useUiTranslation } from '@/hooks/ui/useUiTranslation';
@@ -301,6 +304,7 @@ function novelToPosterItem(item: NovelSearchResult['results'][number], index = 0
 }
 
 export default function NovelGenreBrowsePage() {
+  const cinema = useAppThemePresentation() === 'cinema';
   useUiTranslation();
   const navigate = useNavigate();
   const { openSettings } = useSettingsModal();
@@ -611,17 +615,17 @@ export default function NovelGenreBrowsePage() {
   );
 
   return (
-    <div className="min-h-screen overflow-x-hidden bg-background text-foreground">
-      <Background />
-      <Sidebar />
+    <div className="min-h-screen overflow-x-clip bg-background text-foreground">
+      {!cinema && <><Background /><Sidebar /></>}
 
       <main
-        className={cn(
+        className={cinema ? 'cinema-page cinema-browse cinema-width relative z-10' : cn(
           'relative z-10 mx-auto max-w-[1800px] px-4 py-6 pb-24 sm:px-6 md:pb-6',
           isDesktopApp ? 'md:pl-6' : 'md:pl-32',
         )}
       >
         <Header />
+        {cinema ? <CinemaReadingCatalogHeading kind="novel" heading={heading} /> : (
         <section className="relative mt-2 overflow-hidden rounded-[2rem] border border-white/[0.07] bg-card">
           {/* The accent cast of the anime hero, without its banner backdrop —
               novel rows carry no banner art, so the panel supplies the colour. */}
@@ -669,7 +673,9 @@ export default function NovelGenreBrowsePage() {
             </div>
           </div>
         </section>
-        <div ref={gridTop} className="scroll-mt-6 pt-12">
+        )}
+        <div ref={gridTop} className={cn("scroll-mt-6", !cinema && "pt-12")}>
+          {!cinema && (
           <SectionHeading
             eyebrow={activeGenre ? 'Genre' : 'Discover'}
             title={activeGenre ? uiI18n.t('app.i18n_value_0_titles_8cbe4089', { value0: headingGenre }) : uiI18n.t('app.all_titles_38b6e60e')}
@@ -681,6 +687,7 @@ export default function NovelGenreBrowsePage() {
                 : undefined
             }
           />
+          )}
 
           <PillGroup
             className="mt-6"
@@ -879,7 +886,7 @@ export default function NovelGenreBrowsePage() {
                 </button>
               </div>
             ) : isInitialLoading ? (
-              <PosterGridSkeleton />
+              cinema ? <CinemaLoading /> : <PosterGridSkeleton />
             ) : discoverQuery.isError ? (
               <div className="flex flex-col items-center justify-center rounded-3xl border border-destructive/25 bg-destructive/[0.06] px-6 py-20 text-center">
                 <TriangleAlert className="h-9 w-9 text-destructive" />
@@ -912,6 +919,8 @@ export default function NovelGenreBrowsePage() {
                   </button>
                 )}
               </div>
+            ) : cinema ? (
+              <CinemaReadingCatalogGrid posters={posters} busy={discoverQuery.isFetching} />
             ) : (
               <div
                 className={cn(

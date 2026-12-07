@@ -129,6 +129,42 @@ export interface ReadingTitleRecord {
   name?: string | null;
 }
 
+type SearchTitleRecord = ReadingTitleRecord & {
+  synonyms?: readonly (string | null)[] | null;
+};
+
+function normalizeSearchTitle(title: string): string {
+  return title.normalize('NFKD')
+    .replace(/(\p{Script=Latin})\p{M}+/gu, '$1')
+    .normalize('NFKC')
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}\p{M}]/gu, '');
+}
+
+/** Use the result's own spelling for a known title matched by the query. */
+export function selectSearchTitle(record: SearchTitleRecord, query: string, fallback: string): string {
+  const term = normalizeSearchTitle(query);
+  if (!term) return fallback;
+
+  const { title } = record;
+  const titles = typeof title === 'object' && title ? title : undefined;
+  const candidates = [fallback, titles?.english, record.titleEnglish, titles?.romaji, record.titleRomaji,
+    titles?.native, record.titleNative, record.canonicalTitle, typeof title === 'string' ? title : undefined,
+    ...(record.synonyms ?? [])];
+  let prefix: string | undefined;
+  let substring: string | undefined;
+  for (const value of candidates) {
+    const candidate = value?.trim();
+    if (!candidate) continue;
+    const normalized = normalizeSearchTitle(candidate);
+    if (normalized === term) return candidate;
+    if (term.length < 2) continue;
+    if (!prefix && normalized.startsWith(term)) prefix = candidate;
+    if (!substring && normalized.includes(term)) substring = candidate;
+  }
+  return prefix ?? substring ?? fallback;
+}
+
 /** Select for display without replacing the canonical metadata used by providers. */
 export function selectReadingTitle(record?: ReadingTitleRecord | null, language = getPreferredReadingTitleLanguage()): string {
   if (!record) return '';

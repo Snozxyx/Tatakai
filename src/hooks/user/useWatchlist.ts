@@ -73,7 +73,8 @@ export function useAddToWatchlist() {
       animePoster,
       status = 'plan_to_watch',
       malId,
-      anilistId
+      anilistId,
+      insertOnly = false,
     }: {
       animeId: string;
       animeName: string;
@@ -81,6 +82,7 @@ export function useAddToWatchlist() {
       status?: WatchlistStatus;
       malId?: number | null;
       anilistId?: number | null;
+      insertOnly?: boolean;
     }) => {
       // Ensure numeric IDs are actually numbers (not NaN or strings)
       let cleanMalId = malId ? Number(malId) : null;
@@ -100,11 +102,11 @@ export function useAddToWatchlist() {
 
       console.log('[useWatchlist] Upserting to watchlist:', upsertData);
 
-      const { data, error } = await supabase
+      const write = supabase
         .from('watchlist')
-        .upsert(upsertData, { onConflict: 'user_id,anime_id' })
-        .select()
-        .single();
+        .upsert(upsertData, { onConflict: 'user_id,anime_id', ignoreDuplicates: insertOnly })
+        .select();
+      const { data, error } = await (insertOnly ? write.maybeSingle() : write.single());
 
       if (error) {
         console.error('[useWatchlist] Supabase error adding to watchlist:', error);
@@ -113,9 +115,10 @@ export function useAddToWatchlist() {
       return data;
     },
     onSuccess: (data, variables) => {
+      if (!data) return;
       queryClient.invalidateQueries({ queryKey: ['watchlist'] });
       queryClient.invalidateQueries({ queryKey: ['external-ids', variables.animeId] }); // Refresh external IDs cache
-      toast.success(uiI18n.t('app.updated_watchlist_2ff09b08'));
+      if (!variables.insertOnly) toast.success(uiI18n.t('app.updated_watchlist_2ff09b08'));
 
       console.log('[Watchlist Sync] ===== SYNC DEBUG START =====');
       console.log('[Watchlist Sync] Anime:', variables.animeName);
@@ -183,9 +186,9 @@ export function useAddToWatchlist() {
       
       console.log('[Watchlist Sync] ===== SYNC DEBUG END =====');
     },
-    onError: (error: any) => {
+    onError: (error: any, variables) => {
       console.error('[useWatchlist] Mutation failed:', error);
-      toast.error(uiI18n.t('app.failed_to_update_watchlist_i18n_value_0_44302deb', { value0: error?.message || 'Unknown error' }));
+      if (!variables.insertOnly) toast.error(uiI18n.t('app.failed_to_update_watchlist_i18n_value_0_44302deb', { value0: error?.message || 'Unknown error' }));
     },
   });
 }

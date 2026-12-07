@@ -1,10 +1,18 @@
 import uiI18n from '@/lib/uiI18n';
 import { useUiTranslation } from '@/hooks/ui/useUiTranslation';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useInfiniteQuery, useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
 import { toast } from 'sonner';
 import { sanitizeTitle, sanitizeDescription } from '@/lib/sanitize';
+import { relatedCollectionRefs, type RelatedTitle } from '@/lib/relatedTitle';
+import {
+  RELATED_COLLECTION_PAGE_SIZE,
+  relatedCollectionCursorFilter,
+  relatedCollectionPage,
+  type RelatedCollectionCursor,
+  type RelatedCollectionPage,
+} from '@/lib/relatedCollectionPage';
 
 export interface Playlist {
   id: string;
@@ -15,6 +23,7 @@ export interface Playlist {
   is_public: boolean;
   items_count: number;
   likes_count?: number | null;
+  views_count?: number | null;
   share_slug?: string | null;
   share_description?: string | null;
   embed_allowed?: boolean | null;
@@ -38,6 +47,35 @@ export interface PlaylistItem {
   media_format?: string | null;
   position: number;
   added_at: string;
+}
+
+export function useRelatedPlaylists(title: RelatedTitle) {
+  const { user } = useAuth();
+  const refs = relatedCollectionRefs(title);
+  return useInfiniteQuery({
+    queryKey: ['playlists', 'related', title.kind, refs, user?.id ?? 'guest'],
+    enabled: refs.length > 0,
+    initialPageParam: null as RelatedCollectionCursor | null,
+    queryFn: async ({ pageParam, signal }): Promise<RelatedCollectionPage<DiscoverPlaylist>> => {
+      // Filter by membership at the database so one playlist appears once
+      // even if it contains multiple stored aliases for the same title.
+      let query = supabase.from('playlists')
+        .select('*, matching_items:playlist_items!inner()')
+        .eq('is_public', true)
+        .in('matching_items.anime_id', refs)
+        .order('created_at', { ascending: false, nullsFirst: false })
+        .order('id', { ascending: false })
+        .limit(RELATED_COLLECTION_PAGE_SIZE + 1)
+        .abortSignal(signal);
+      if (pageParam) query = query.or(relatedCollectionCursorFilter(pageParam));
+
+      const { data, error } = await query;
+      if (error) throw error;
+      const { items, nextCursor } = relatedCollectionPage((data ?? []) as Playlist[]);
+      return { items: await withPlaylistAuthors(items), nextCursor };
+    },
+    getNextPageParam: page => page.nextCursor,
+  });
 }
 
 // Get all playlists for the current user
@@ -406,11 +444,32 @@ export interface DiscoverPlaylist extends Playlist {
   } | null;
 }
 
+async function withPlaylistAuthors(playlists: Playlist[]): Promise<DiscoverPlaylist[]> {
+  const userIds = [...new Set(playlists.map(playlist => playlist.user_id))];
+  if (userIds.length === 0) return [];
+
+  const { data: profiles } = await supabase.from('profiles')
+    .select('user_id, username, display_name, avatar_url')
+    .in('user_id', userIds);
+  const profilesByUser = new Map(profiles?.map(profile => [profile.user_id, profile]));
+
+  return playlists.map(playlist => ({
+    ...playlist,
+    author: profilesByUser.get(playlist.user_id) ?? null,
+  }));
+}
+
 // Browse everyone's public playlists (the Discover section) with search + sort.
-export function useDiscoverPlaylists({ search = '', sort = 'trending' }: { search?: string; sort?: DiscoverSort } = {}) {
+export function useDiscoverPlaylists({ search = '', sort = 'trending', limit = 48, enabled = true }: {
+  search?: string;
+  sort?: DiscoverSort;
+  limit?: number;
+  enabled?: boolean;
+} = {}) {
   useUiTranslation();
   return useQuery({
-    queryKey: ['discover_playlists', search, sort],
+    queryKey: ['playlists', 'discover', search, sort, limit],
+    enabled,
     queryFn: async () => {
       const orderFor = (s: DiscoverSort) =>
         s === 'most_liked'
@@ -423,7 +482,7 @@ export function useDiscoverPlaylists({ search = '', sort = 'trending' }: { searc
         let q = supabase.from('playlists').select('*').eq('is_public', true);
         const term = search.trim();
         if (term) q = q.ilike('name', `%${term}%`);
-        return q.order(order.column, { ascending: order.ascending }).limit(48);
+        return q.order(order.column, { ascending: order.ascending }).limit(limit);
       };
 
       let { data, error } = await runQuery(orderFor(sort));
@@ -437,21 +496,7 @@ export function useDiscoverPlaylists({ search = '', sort = 'trending' }: { searc
         return [] as DiscoverPlaylist[];
       }
 
-      const playlists = (data || []) as Playlist[];
-      const userIds = [...new Set(playlists.map((p) => p.user_id))];
-      const { data: profiles } = userIds.length
-        ? await supabase
-            .from('profiles')
-            .select('user_id, username, display_name, avatar_url')
-            .in('user_id', userIds)
-        : { data: [] as any[] };
-
-      const profileMap = new Map((profiles || []).map((p) => [p.user_id, p]));
-
-      return playlists.map((p) => ({
-        ...p,
-        author: profileMap.get(p.user_id) || null,
-      })) as DiscoverPlaylist[];
+      return withPlaylistAuthors((data ?? []) as Playlist[]);
     },
   });
 }

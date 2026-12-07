@@ -14,6 +14,7 @@ import { cn } from "@/lib/utils";
  * right-aligned action (usually a "View All" link) — so every rail lines up.
  */
 interface HomeSectionHeadingProps {
+  id?: string;
   /** Accent icon, e.g. `<Flame className="w-5 h-5 text-orange" />`. Sized by the caller. */
   icon?: ReactNode;
   title: ReactNode;
@@ -31,6 +32,7 @@ interface HomeSectionHeadingProps {
 }
 
 export function HomeSectionHeading({
+  id,
   icon,
   title,
   subtitle,
@@ -47,6 +49,7 @@ export function HomeSectionHeading({
     <div className={cn("home-section-heading flex items-center justify-between gap-3", size === "sub" ? "mb-4" : "mb-6", className)}>
       <div className="min-w-0">
         <Heading
+          id={id}
           className={cn(
             "font-display font-semibold tracking-tight flex items-center gap-2",
             size === "sub" ? "text-lg" : "text-2xl",

@@ -6,6 +6,9 @@ import { fetchViaChain } from '@/core/network/proxyChain';
 import { getSubtitleSelectionKey } from '@/core/player/subtitle-utils';
 import { decodeSubtitle, prepareSubtitle } from '@/core/player/subtitle-service';
 import { isMobileProxyUrl, fetchMobileProxyText } from '@/core/extensions/mobile/mobileProxy';
+import { applyAssPreferences, CJK_FONT_ASSETS, resolveAssFont, subtitleScript } from '@/core/player/ass-style';
+import { getSubtitleFontFamilyName } from '@/lib/video/customSubtitleFont';
+import type { VideoSettings } from '@/hooks/media/useVideoSettings';
 import type { ExternalSubtitle } from '../VideoPlayer.types';
 
 export function selectSubtitleTrack(tracks: ExternalSubtitle[], selection: string): ExternalSubtitle | undefined {
@@ -17,7 +20,7 @@ export function selectSubtitleTrack(tracks: ExternalSubtitle[], selection: strin
   return tracks.find(track => track.lang.toLowerCase().split('-')[0] === language || track.label?.toLowerCase().includes(selection.toLowerCase())) || tracks[0];
 }
 
-export function useAssSubtitle(tracks: ExternalSubtitle[], selection: string, referer?: string, userAgent?: string) {
+export function useAssSubtitle(tracks: ExternalSubtitle[], selection: string, referer?: string, userAgent?: string, settings?: VideoSettings) {
   const [importedFonts,setImportedFonts] = useState(getAssFonts);
   useEffect(() => { const update=()=>setImportedFonts(getAssFonts());window.addEventListener(ASS_FONTS_UPDATED,update);return ()=>window.removeEventListener(ASS_FONTS_UPDATED,update); },[]);
   const [customFont, setCustomFont] = useState(getCustomSubtitleFontDataUrl);
@@ -27,7 +30,7 @@ export function useAssSubtitle(tracks: ExternalSubtitle[], selection: string, re
   const source = track?.originalUrl || track?.url;
   useEffect(() => {
     setLoaded(null);
-    if (!track || track.assContent || !source) return;
+    if (!track || track.assContent || track.bitmap || !source || /\.(sup|idx)(?:[?#]|$)/i.test(source)) return;
     const controller = new AbortController();
     void (async () => {
       const urls = [...new Set([track.url, source, getOriginalSubtitleUrl(source, track.headers?.Referer || referer, track.headers?.['User-Agent'] || userAgent)])];
@@ -55,5 +58,11 @@ export function useAssSubtitle(tracks: ExternalSubtitle[], selection: string, re
     return () => controller.abort();
   }, [source, track?.url, track?.assContent, referer, userAgent]);
   const content = track?.assContent || (loaded && loaded.url === source ? loaded.content : undefined);
-  return content ? { content, fonts: [...importedFonts, ...(track?.fonts || []), ...(customFont ? [customFont] : [])], key: source || content } : null;
+  if (!content) return null;
+  const script = subtitleScript(track?.lang || '', content);
+  const fallback = script ? new URL(import.meta.env.BASE_URL + 'assets/libass/' + CJK_FONT_ASSETS[script], location.href).href : undefined;
+  const fontFamily = settings ? resolveAssFont(settings, script, getSubtitleFontFamilyName()) : '';
+  const styled = settings ? applyAssPreferences(content, settings, fontFamily) : content;
+  return { content: styled, fonts: [...importedFonts, ...(track?.fonts || []), ...(customFont ? [customFont] : []), ...(fallback ? [fallback] : [])], key: source || content, fallback };
+
 }

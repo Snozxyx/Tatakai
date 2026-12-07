@@ -4,12 +4,13 @@ const storage = new Map<string, string>();
 const files = new Map<string, { data: string; size: number }>();
 const requests = new Map<string, number>();
 const completions: any[] = [];
+const progress: { page: number; totalPages: number; percent: number }[] = [];
 let pageTwoAvailable = false;
 mock.module('@capacitor/core', () => ({ Capacitor: { convertFileSrc: (value: string) => value } }));
 mock.module('../src/lib/platform/platform', () => ({ isCapacitor: () => true }));
 mock.module('../src/core/download/mobile/mobileDownloadService', () => ({ downloadServiceStart() {}, downloadServiceProgress() {}, downloadServiceFinish() {} }));
 mock.module('../src/core/download/manga-download-monitor', () => ({
-  mangaJobId: (id: number, key: string) => `manga:${id}:${key}`, markMangaProgress() {}, markMangaError() {},
+  mangaJobId: (id: number, key: string) => `manga:${id}:${key}`, markMangaProgress: (_: string, value: typeof progress[number]) => progress.push(value), markMangaError() {},
   markMangaQueued() {}, rememberMangaJobMeta() {}, markMangaCompleted: (value: any) => completions.push(value),
 }));
 mock.module('../src/core/extensions/mobile/mobileExtensionInstaller', () => ({ initMobileExtensions: async () => {} }));
@@ -22,7 +23,7 @@ mock.module('../src/core/extensions/mobile/mobileProxy', () => ({
   },
 }));
 mock.module('../src/core/content/manga-extension-runtime', () => ({ fetchExtensionMangaPages: async () => ({ success: true, data: { pages: [
-  { imageUrl: 'https://fixture/page1.png' }, { imageUrl: 'https://fixture/page2.png' },
+  { imageUrl: 'https://fixture/page1.png' }, { imageUrl: 'https://fixture/page2.png' }, { imageUrl: 'https://fixture/page3.png' },
 ] } }) }));
 mock.module('@capacitor/filesystem', () => ({ Directory: { Documents: 'documents' }, Encoding: { UTF8: 'utf8' }, Filesystem: {
   mkdir: async () => {},
@@ -42,6 +43,7 @@ const chapter = { chapterKey: 'c4', chapterNumber: 4, provider: 'fixture' };
 test('mobile manga retry reuses finished pages and preserves interrupted job across a disabled resume', async () => {
   expect(getDownloadAutoResume()).toBe(true);
   expect((await downloadMangaChapterMobile(series, chapter)).ok).toBe(false);
+  expect(progress.at(-1)).toMatchObject({ page: 2, totalPages: 3, percent: 66 });
   expect(completions.length).toBe(0);
   expect(Object.keys(getInterruptedMangaJobs()).length).toBe(1);
   localStorage.setItem('tatakai:download-auto-resume', 'false');
@@ -51,6 +53,7 @@ test('mobile manga retry reuses finished pages and preserves interrupted job acr
   pageTwoAvailable = true;
   await resumeInterruptedMangaDownloads();
   expect(requests.get('https://fixture/page1.png')).toBe(1);
-  expect(completions[0].pageCount).toBe(2);
+  expect(requests.get('https://fixture/page3.png')).toBe(1);
+  expect(completions[0].pageCount).toBe(3);
   expect(Object.keys(getInterruptedMangaJobs()).length).toBe(0);
 });

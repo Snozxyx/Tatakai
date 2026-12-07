@@ -7,6 +7,7 @@ import { SortableContext, useSortable, verticalListSortingStrategy, sortableKeyb
 import { CSS } from '@dnd-kit/utilities';
 import { ArrowDown, ArrowUp, GripVertical, Plus, Eye, EyeOff, SlidersHorizontal, MoreHorizontal } from 'lucide-react';
 import { useCustomization } from '@/hooks/ui/useCustomization';
+import { useAppThemePresentation } from '@/hooks/ui/useAppThemePresentation';
 import { useUiTranslation } from '@/hooks/ui/useUiTranslation';
 import { getTargetCustomization, type CardDesign, type LayoutTarget, type PageCustomization, type SectionCustomization, type CustomShelf, type SpotlightPresentation } from '@/lib/customization';
 import { arrangeSectionIds, customShelves, moveSection, retainUnavailableSectionIds } from '@/lib/customizationSections';
@@ -18,9 +19,10 @@ import { SavedCustomShelf } from './CustomShelf';
 import { Button } from '@/components/ui/button';
 import { SpotlightPresentationProvider } from './SpotlightPresentation';
 import { SpotlightControls } from './SpotlightControls';
+import { MorpherHomeSection } from './MorpherHomeSection';
 import '@/components/customization/customization.css';
 
-export interface HomeSectionDescriptor { id: string; label: string; node: ReactNode; collection?: boolean; available?: boolean; feed?: boolean; group?: boolean; layoutLocked?: 'shelf' | 'original'; preservePresentation?: boolean }
+export interface HomeSectionDescriptor { id: string; label: string; node: ReactNode; collection?: boolean; available?: boolean; feed?: boolean; group?: boolean; layoutLocked?: 'shelf' | 'original'; preservePresentation?: boolean; defaultBeforeFeed?: boolean }
 interface HomeEditingValue { editing: boolean; page: PageCustomization; setPage(value: PageCustomization | ((current: PageCustomization) => PageCustomization)): void; target: LayoutTarget; themeId: string; designs: Record<string, CardDesign | null>; activeDesign?: string | null; sharedSpotlight?: SpotlightPresentation | null; setSharedSpotlight(value: SpotlightPresentation | null | undefined): void }
 const HomeEditingContext = createContext<HomeEditingValue | undefined>(undefined);
 export function useHomeSectionSettings() { return useContext(HomeEditingContext)?.page.sections; }
@@ -28,19 +30,26 @@ const inputClass = 'min-h-11 rounded-xl border border-border bg-background px-3 
 
 function SectionShell({ section, customization: storedCustomization, children, context }: { section: HomeSectionDescriptor; customization?: SectionCustomization | null; children: ReactNode; context: HomeEditingValue }) {
   const inherited = useCardDesignContext();
-  const customization = section.layoutLocked ? { ...storedCustomization, layout: 'default' as const } : storedCustomization;
-  if (section.preservePresentation) return <CardDesignPreviewProvider design={null} readOnly={context.editing}>{children}</CardDesignPreviewProvider>;
+  const morpher = useAppThemePresentation() === 'morpher';
+  const themeDefault: SectionCustomization | undefined = morpher && section.collection && !section.layoutLocked
+    ? { layout: /followed|latest-episodes/.test(section.id) || context.target === 'mobile' ? 'shelf' : 'grid', density: 'comfortable' } : undefined;
+  const selectedCustomization = themeDefault ? { ...themeDefault, ...storedCustomization } : storedCustomization;
+  const customization = section.layoutLocked ? { ...selectedCustomization, layout: 'default' as const } : selectedCustomization;
+  if (section.preservePresentation) return <CardDesignPreviewProvider design={null} readOnly={context.editing}>{morpher ? <MorpherHomeSection id={section.id}>{children}</MorpherHomeSection> : children}</CardDesignPreviewProvider>;
   const selectedDesign = context.activeDesign ? context.designs[context.activeDesign] : undefined;
   const sectionDesign = customization?.designId ? context.designs[customization.designId] : undefined;
   const design = customization?.designId === undefined && inherited ? inherited.design ?? selectedDesign : sectionDesign ?? selectedDesign;
   const hasStyle = customization && (customization.layout && customization.layout !== 'default' || customization.density || customization.background) || section.collection && design?.style?.width;
   const width = context.target === 'mobile' ? customization?.density === 'compact' ? 100 : customization?.density === 'spacious' ? 160 : 130 : context.target === 'tv' ? customization?.density === 'compact' ? 220 : customization?.density === 'spacious' ? 360 : 280 : customization?.density === 'compact' ? 130 : customization?.density === 'spacious' ? 220 : 170;
-  const style = { '--section-card-width': `${design?.style?.width ?? width}px`, '--section-gap': customization?.density === 'compact' ? '10px' : customization?.density === 'spacious' ? '24px' : '16px' } as CSSProperties;
+  const cardWidth = design?.style?.width ?? width;
+  const gap = customization?.density === 'compact' ? 10 : customization?.density === 'spacious' ? 24 : 16;
+  const style = { '--section-card-width': `${cardWidth}px`, '--section-gap': `${gap}px` } as CSSProperties;
   const content = hasStyle ? <div data-custom-section={section.id} data-card-width={Boolean(design?.style?.width)} data-section-layout={customization?.layout} data-section-density={customization?.density} data-section-background={Boolean(customization?.background)} className="home-custom-section" style={style}>
     <AppearanceBackground background={customization?.background} />{children}
   </div> : children;
   const presentation = context.sharedSpotlight ?? customization?.spotlight;
-  return <CardDesignPreviewProvider design={design} readOnly={context.editing}><SpotlightPresentationProvider presentation={presentation} editing={context.editing && section.id === 'spotlight'} onChange={change => context.setSharedSpotlight({ ...presentation, ...change })}>{content}</SpotlightPresentationProvider></CardDesignPreviewProvider>;
+  const layout = section.layoutLocked === 'shelf' ? 'shelf' : customization?.layout === 'grid' || customization?.layout === 'shelf' ? customization.layout : undefined;
+  return <CardDesignPreviewProvider design={design} readOnly={context.editing}><SpotlightPresentationProvider presentation={presentation} editing={context.editing && section.id === 'spotlight'} onChange={change => context.setSharedSpotlight({ ...presentation, ...change })}>{morpher ? <MorpherHomeSection id={section.id} collection={Boolean(section.collection || section.feed) && section.layoutLocked !== 'original'} layout={layout} cardWidth={cardWidth} gap={gap}>{content}</MorpherHomeSection> : content}</SpotlightPresentationProvider></CardDesignPreviewProvider>;
 }
 
 function SortableSection({ section, index, count, context, groupId, order }: { section: HomeSectionDescriptor; index: number; count: number; context: HomeEditingValue; groupId?: string; order: string[] }) {
@@ -135,7 +144,8 @@ export function HomeCustomization({ pageId, sections, defaultContent }: { pageId
   const page = editing ? draft : persisted;
   const extras = customShelves(page);
   const defaultIds = sections.map(section => section.id), feedId = sections.find(section => section.feed)?.id;
-  const order = arrangeSectionIds(defaultIds, page.order, extras.map(shelf => shelf.id), feedId);
+  const defaultBeforeFeed = sections.filter(section => section.defaultBeforeFeed).map(section => section.id);
+  const order = arrangeSectionIds(defaultIds, page.order, extras.map(shelf => shelf.id), feedId, defaultBeforeFeed);
   const allSections = [...sections, ...extras.map(shelf => ({ id: shelf.id, label: shelf.title, collection: true, node: <SavedCustomShelf shelf={shelf} target={target} preview={editing} /> }))];
   const hasPageOverrides = extras.length > 0 || Boolean(page.order && JSON.stringify(page.order) !== JSON.stringify(defaultIds)) || Object.values(page.sections || {}).some(value => value && Object.keys(value).length > 0);
   const sharedSpotlight = editing ? sharedSpotlightDraft : targetSettings.spotlight;
@@ -158,7 +168,7 @@ export function HomeCustomization({ pageId, sections, defaultContent }: { pageId
       <p className="mt-2 text-xs text-muted-foreground">{label("Drag sections or use the move buttons. Changes stay in this preview until Save.")}</p>
       {error && <p role="alert" className="mt-2 text-sm text-destructive">{error}</p>}
       {syncStatus === 'pending' && <p role="status" className="mt-2 text-xs text-muted-foreground">{label('Settings saved on this device; image upload is pending.')}</p>}
-      {adding && <div className="mt-4"><CustomShelfEditor onSave={shelf => { setDraft(current => ({ ...current, customSections: { ...current.customSections, [shelf.id]: shelf }, order: retainUnavailableSectionIds(arrangeSectionIds(defaultIds, current.order, [...customShelves(current).map(item => item.id), shelf.id], feedId), current.order) })); setAdding(false); }} onCancel={() => setAdding(false)} /></div>}
+      {adding && <div className="mt-4"><CustomShelfEditor onSave={shelf => { setDraft(current => ({ ...current, customSections: { ...current.customSections, [shelf.id]: shelf }, order: retainUnavailableSectionIds(arrangeSectionIds(defaultIds, current.order, [...customShelves(current).map(item => item.id), shelf.id], feedId, defaultBeforeFeed), current.order) })); setAdding(false); }} onCancel={() => setAdding(false)} /></div>}
     </div>}
     {!editing && !hasPageOverrides && defaultContent !== undefined ? defaultContent : <SectionList sections={allSections} context={context} />}
   </SpotlightPresentationProvider></HomeEditingContext.Provider>;

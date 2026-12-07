@@ -51,13 +51,22 @@ module.exports = function registerMediaHandlers(ipcMain, app, logger) {
         const check = checkMediaInput(url);
         if (!check.ok) return { success: false, error: check.error };
         if (!Number.isInteger(trackIndex) || trackIndex < 0) return {success:false,error:'invalid subtitle track'};
-        const format = options.format === 'ass' ? 'ass' : 'vtt';
+        const format = options.format === 'ass' || options.format === 'mks' ? options.format : 'vtt';
         const fileName = `sub-${Date.now()}-${trackIndex}.${format}`;
         const outputPath = path.join(tempDir, fileName);
         const result = await service.extractSubtitle(url, trackIndex, outputPath, format);
         
         if (result.success) {
             try {
+                if (format === 'mks') {
+                    try {
+                        if ((await fs.promises.stat(outputPath)).size > 64 * 1024 * 1024) return { success: false, error: 'Bitmap subtitle is too large' };
+                        const bytes = await fs.promises.readFile(outputPath);
+                        return { success: true, url: 'data:application/octet-stream;base64,' + bytes.toString('base64') };
+                    } finally {
+                        await fs.promises.unlink(outputPath).catch(() => {});
+                    }
+                }
                 const content = await fs.promises.readFile(outputPath, 'utf8');
                 const dataUrl = `data:${format === 'ass' ? 'text/x-ssa' : 'text/vtt'};charset=utf-8,${encodeURIComponent(content)}`;
                 await fs.promises.unlink(outputPath).catch(() => {});

@@ -96,18 +96,22 @@ export interface DiscoverQuery {
   /** A single year, as the design's "Any year ▾" picker produces. */
   year?: number | null;
   page?: number;
+  enabled?: boolean;
+  filters?: Pick<SearchFilters, 'query' | 'tags' | 'studio' | 'season' | 'format' | 'status' | 'rating'>;
 }
 
-export function useDiscoverMedia({ genre, sort = 'for-you', year = null, page = 1 }: DiscoverQuery) {
+export function useDiscoverMedia({ genre, sort = 'for-you', year = null, page = 1, filters, enabled = true }: DiscoverQuery) {
   useUiTranslation();
   const resolvedGenre = resolveGenreSlug(genre);
   const { settings } = useContentSafetySettings();
   const showAdult = settings.showAdultEverywhere;
 
   return useQuery<ContentSearchResult>({
-    queryKey: ['discover', 'grid', resolvedGenre ?? null, sort, year, page, showAdult, getContentModeCacheKey()],
+    enabled,
+    queryKey: ['discover', 'grid', resolvedGenre ?? null, sort, year, page, showAdult, getContentModeCacheKey(), ...(filters ? [filters] : [])],
     queryFn: () =>
       contentGraph.search({
+        ...filters,
         genres: resolvedGenre ? [resolvedGenre] : undefined,
         sortBy: SORT_BY[sort],
         year: year ? { min: year, max: year } : undefined,

@@ -11,9 +11,11 @@ export interface AssRendererHandle {
 /** Both backends use libass, with animation, blur and script styles enabled. */
 export async function createAssRenderer(options: {
   host: HTMLElement; content: string; video?: HTMLVideoElement; fonts?: string[];
-  offset?: number; assetBase: string; signal?: AbortSignal;
+  offset?: number; assetBase: string; signal?: AbortSignal; fallbackFont?: string;
 }): Promise<AssRendererHandle> {
   const url = (name: string) => new URL(name, options.assetBase).href;
+  const availableFonts: Record<string, string> = { 'liberation sans': url('default.woff2') };
+  if (options.fallbackFont) availableFonts['tatakai subtitle fallback'] = options.fallbackFont;
   let offset=options.offset || 0;
   let lastFrame={mediaTime:0,width:1920,height:1080,expectedDisplayTime:performance.now()};
   const makeCanvas=()=>{
@@ -31,7 +33,7 @@ export async function createAssRenderer(options: {
         fonts:options.fonts || [],timeOffset:offset,workerUrl:url('worker.js'),
         wasmUrl:url('jassub-worker.wasm'),modernWasmUrl:url('jassub-worker-modern.wasm'),
         wasmWorkerUrl:url('jassub-worker.js'),modernWasmWorkerUrl:url('jassub-worker-modern.js'),
-        availableFonts:{'liberation sans':url('default.woff2')},queryFonts:false});
+        availableFonts,defaultFont: options.fallbackFont ? 'tatakai subtitle fallback' : undefined,queryFonts:false});
       await new Promise<void>((resolve,reject)=>{
         const timer=setTimeout(()=>reject(new Error('ASS renderer initialization timed out')),15000);
         const abort=()=>{clearTimeout(timer);reject(new DOMException('Cancelled','AbortError'));};
@@ -61,7 +63,7 @@ export async function createAssRenderer(options: {
   const renderer=new Legacy({canvas,...(options.video?{video:options.video}:{}),subContent:options.content,
     fonts:options.fonts||[],timeOffset:offset,workerUrl:url('legacy-worker.js'),wasmUrl:url('legacy-worker.wasm'),
     modernWasmUrl:url('legacy-worker-modern.wasm'),legacyWasmUrl:url('legacy-worker.wasm.js'),
-    availableFonts:{'liberation sans':url('default.woff2')},dropAllAnimations:false,dropAllBlur:false,
+    availableFonts,fallbackFont: options.fallbackFont,dropAllAnimations:false,dropAllBlur:false,
     onDemandRender:!!options.video,targetFps:60,useLocalFonts:false});
   try{
     await new Promise<void>((resolve,reject)=>{

@@ -38,7 +38,7 @@ export function SourceLanguageTabs({
   const languageTabs = useMemo(() => {
     const seen = new Map<string, string>();
     for (const src of sources) {
-      const raw = src.language || src.audioLanguage;
+      const raw = src.audioLanguage || src.language;
       if (!raw) continue;
       const key = normalizeWatchLanguageKey(raw);
       if (key && !seen.has(key)) {

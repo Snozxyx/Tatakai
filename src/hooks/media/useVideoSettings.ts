@@ -1,5 +1,6 @@
 import { useState, useEffect, useMemo, useRef } from 'react';
 import { useAuth } from '@/contexts/AuthContext';
+import { normalizeMediaLanguage } from '@/lib/mediaLanguage';
 import { ANIME4K_QUALITY, normalizeVideoEnhancement, type VideoEnhancementEngine, type VideoEnhancementQuality } from '@/lib/video/enhancement-settings';
 import {
   readGuestSettingsFromCookie,
@@ -53,6 +54,11 @@ export interface VideoSettings {
   volume: number;
   autoSkipIntro: boolean;
   autoNextEpisode: boolean;
+  autoMiniplayer: boolean;
+  autoPictureInPicture: boolean;
+  overrideDialogueStyle: boolean;
+  overrideSubtitleFont: boolean;
+  assDialogueStyle: string;
   autoNextCountdownSeconds: number; // Up-Next countdown length before auto-advance
   // Subtitle styling
   subtitleSize: 'small' | 'medium' | 'large' | 'xlarge';
@@ -82,11 +88,16 @@ const DEFAULT_SETTINGS: VideoSettings = {
   audioLanguage: 'auto',
   defaultQuality: 'auto',
   autoplay: true,
-  subtitleLanguage: 'english',
+  subtitleLanguage: 'auto',
   playbackSpeed: 1,
   volume: 1,
   autoSkipIntro: false,
   autoNextEpisode: true,
+  autoMiniplayer: true,
+  autoPictureInPicture: false,
+  overrideDialogueStyle: false,
+  overrideSubtitleFont: false,
+  assDialogueStyle: 'Default',
   autoNextCountdownSeconds: 10,
   subtitleSize: 'medium',
   subtitleFont: 'default',
@@ -172,15 +183,15 @@ const normalizeSettings = (raw: Partial<VideoSettings> & { autoPlayNext?: boolea
     ...enhancement,
     playerEngine: raw?.playerEngine === 'jwplayer' || raw?.playerEngine === 'vidstack' ? raw.playerEngine : 'builtin',
     jwPlayerLibraryId: typeof raw?.jwPlayerLibraryId === 'string' ? raw.jwPlayerLibraryId.trim() : '',
-    audioLanguage: typeof raw?.audioLanguage === 'string' && /^(auto|[a-z]{2,3})$/.test(raw.audioLanguage) ? raw.audioLanguage : 'auto',
+    audioLanguage: normalizeMediaLanguage(raw?.audioLanguage) || 'auto',
     defaultQuality: VALID_DEFAULT_QUALITIES.has(String(raw?.defaultQuality))
       ? (raw?.defaultQuality as VideoSettings['defaultQuality'])
       : DEFAULT_SETTINGS.defaultQuality,
     subtitleLanguage: (() => {
       const value = String(raw?.subtitleLanguage || '');
       return VALID_SUBTITLE_LANGUAGES.has(value) || value.startsWith('sub:') || value.startsWith('custom:')
-        ? (value as VideoSettings['subtitleLanguage'])
-        : DEFAULT_SETTINGS.subtitleLanguage;
+        ? value
+        : normalizeMediaLanguage(value) || DEFAULT_SETTINGS.subtitleLanguage;
     })(),
     playbackSpeed: clamp(
       Number.isFinite(Number(raw?.playbackSpeed)) ? Number(raw?.playbackSpeed) : DEFAULT_SETTINGS.playbackSpeed,
@@ -196,6 +207,11 @@ const normalizeSettings = (raw: Partial<VideoSettings> & { autoPlayNext?: boolea
     autoSkipIntro: asBool(raw?.autoSkipIntro, DEFAULT_SETTINGS.autoSkipIntro),
     alwaysUseExternalPlayer: asBool(raw?.alwaysUseExternalPlayer, DEFAULT_SETTINGS.alwaysUseExternalPlayer),
     autoNextEpisode,
+    autoMiniplayer: asBool(raw?.autoMiniplayer, DEFAULT_SETTINGS.autoMiniplayer),
+    autoPictureInPicture: asBool(raw?.autoPictureInPicture, false),
+    overrideDialogueStyle: asBool(raw?.overrideDialogueStyle, false),
+    overrideSubtitleFont: asBool(raw?.overrideSubtitleFont, false),
+    assDialogueStyle: typeof raw?.assDialogueStyle === 'string' && raw.assDialogueStyle.trim() ? raw.assDialogueStyle.trim().slice(0, 80) : 'Default',
     subtitleColor: isHexColor(raw?.subtitleColor) ? raw!.subtitleColor! : DEFAULT_SETTINGS.subtitleColor,
     subtitleOpacity: clamp(
       Number.isFinite(Number(raw?.subtitleOpacity)) ? Number(raw?.subtitleOpacity) : DEFAULT_SETTINGS.subtitleOpacity,

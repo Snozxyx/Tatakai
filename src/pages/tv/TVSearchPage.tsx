@@ -12,6 +12,7 @@ import { searchManga } from "@/core/content/manga-client";
 import { searchNovels } from "@/core/content/novel-client";
 import { db } from "@/core/db/tatakai-db";
 import { useContentSafetySettings } from "@/hooks/user/useContentSafetySettings";
+import { selectSearchTitle } from "@/lib/titleLanguage";
 export default function TVSearchPage({ format }: { format?: "tv" | "movie" }) {
   const [params, setParams] = useSearchParams();
   const [query, setQuery] = useState(params.get("q") || ""),
@@ -51,7 +52,7 @@ export default function TVSearchPage({ format }: { format?: "tv" | "movie" }) {
                 .filter((item) => settings.showAdultEverywhere || !item.adult)
                 .map((item) => ({
                   id: String(item.id || item.anilistId),
-                  name: item.canonicalTitle,
+                  name: selectSearchTitle(item, debounced, item.canonicalTitle),
                   poster: item.poster || "",
                   href: `/manga/${item.id || item.anilistId}`,
                 }))
@@ -62,7 +63,7 @@ export default function TVSearchPage({ format }: { format?: "tv" | "movie" }) {
                 .filter((item) => settings.showAdultEverywhere || !item.adult)
                 .map((item) => ({
                   id: String(item.id || item.anilistId),
-                  name: item.canonicalTitle,
+                  name: selectSearchTitle(item, debounced, item.canonicalTitle),
                   poster: item.poster || "",
                   href: `/novel/${item.id || item.anilistId}`,
                 }))

@@ -33,6 +33,7 @@ export interface StoreVersionRow {
 }
 
 export interface StoreExtensionRow {
+  extension_presentation?: { subtitle_provenance?: unknown; playback_check?: unknown } | null;
   languages?: string[];
   priority?: number;
   nsfw?: boolean;
@@ -102,6 +103,8 @@ export interface StoreVersion {
 
 /** The shape every store surface renders. */
 export interface StoreExtension {
+  subtitleProvenance?: 'official' | 'fan';
+  playbackCheck?: StorePlaybackCheck;
   languages?: string[];
   priority?: number;
   nsfw?: boolean;
@@ -138,6 +141,32 @@ export interface StoreExtension {
   version: string;
   /** `download_endpoint` as sent by the detail route; absent on list rows. */
   downloadEndpoint?: string;
+}
+
+export interface StorePlaybackCheck {
+  checkedAt: string;
+  platform: string;
+  kind: 'playback' | 'reading';
+  passed: number;
+  total: number;
+}
+
+function parsePlaybackCheck(value: unknown): StorePlaybackCheck | undefined {
+  if (!value || typeof value !== 'object') return;
+  const row = value as Record<string, unknown>;
+  const { checked_at, platform, kind, passed, total } = row;
+  if (typeof checked_at !== 'string' || !Number.isFinite(Date.parse(checked_at)) ||
+      typeof platform !== 'string' || !platform.trim() || platform.length > 80 ||
+      (kind !== 'playback' && kind !== 'reading') ||
+      typeof total !== 'number' || !Number.isInteger(total) || total <= 0 ||
+      typeof passed !== 'number' || !Number.isInteger(passed) || passed < 0 || passed > total) return;
+  return { checkedAt: checked_at, platform, kind, passed, total };
+}
+
+export function formatStorePlaybackCheck(check?: StorePlaybackCheck): string | undefined {
+  if (!check) return;
+  const date = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', year: 'numeric' }).format(new Date(check.checkedAt));
+  return `${check.passed}/${check.total} ${check.kind} checks · ${check.platform} · ${date}`;
 }
 
 /** Trailing slashes break `${base}/extension` joins, so they come off once. */
@@ -275,6 +304,9 @@ export function toStoreExtension(row: StoreExtensionRow): StoreExtension {
     tags: tagNames(row.tags),
     githubRepoUrl: row.github_repo_url ?? undefined,
     healthScore: typeof row.health_score === 'number' ? row.health_score : undefined,
+    subtitleProvenance: row.extension_presentation?.subtitle_provenance === 'official' || row.extension_presentation?.subtitle_provenance === 'fan'
+      ? row.extension_presentation.subtitle_provenance : undefined,
+    playbackCheck: parsePlaybackCheck(row.extension_presentation?.playback_check),
     languages: row.languages ?? [],
     priority: row.priority ?? 100,
     isFeatured: Boolean(row.is_featured),
@@ -413,7 +445,7 @@ export async function fetchStoreExtensions(
   signal?: AbortSignal,
 ): Promise<StoreListResult> {
   const query = new URLSearchParams();
-  if (params.language && params.language !== 'all') query.set('language', params.language);
+  if (params.language && params.language !== 'all') query.set('language', params.language.toLowerCase());
   if (params.ecosystem && params.ecosystem !== 'all') query.set('ecosystem', params.ecosystem);
   if (params.compatibility && params.compatibility !== 'all') query.set('compatibility', params.compatibility);
   if (params.limit) query.set('limit', String(params.limit));

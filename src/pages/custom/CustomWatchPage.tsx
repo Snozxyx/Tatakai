@@ -2,8 +2,10 @@ import { Background } from "@/components/layout/Background";
 import { Sidebar } from "@/components/layout/Sidebar";
 import { MobileNav } from "@/components/layout/MobileNav";
 import { useIsMobile } from "@/hooks/ui/use-mobile";
+import { useAppThemePresentation } from '@/hooks/ui/useAppThemePresentation';
+import { CinemaWatchPage, CinemaWatchEpisodes } from '@/themes/cinema/CinemaWatchPage';
+import { FoldableWatchLayout } from '@/components/watch/FoldableWatchLayout';
 import {
-  watchMainClass,
   WATCH_GRID_CLASS,
   watchPlayerColumnClass,
   watchPlayerFrameClass,
@@ -165,6 +167,7 @@ function toHeaders(sources: SourceResult[]): PlaybackHeaders | undefined {
 
 export default function CustomWatchPage() {
   useUiTranslation();
+  const cinema = useAppThemePresentation() === 'cinema';
   const { t } = useTranslation();
   const navigate = useNavigate();
   const isMobileApp = useIsMobileApp();
@@ -452,11 +455,11 @@ export default function CustomWatchPage() {
     onRefresh={retry}
   />;
   return (
-    <div className="min-h-screen overflow-x-hidden bg-background text-foreground">
-      <Background />
-      {!compact && <Sidebar />}
-      <main className={watchMainClass(desktop)}>
-        <div className="mb-4 flex min-w-0 items-center justify-between gap-3 md:mb-6">
+    <div className={cn('min-h-screen bg-background text-foreground', !cinema && 'overflow-x-hidden')}>
+      {!cinema && <><Background />{!compact && <Sidebar />}</>}
+      <CinemaWatchPage active={cinema} desktop={desktop} title={info?.title || source?.name}
+        onBack={() => navigate(`${base}/info/${encodeURIComponent(id || '')}`)}>
+        <div data-legacy-watch-header className="mb-4 flex min-w-0 items-center justify-between gap-3 md:mb-6">
           <button
             onClick={() =>
               navigate(`${base}/info/${encodeURIComponent(id || "")}`)
@@ -486,10 +489,10 @@ export default function CustomWatchPage() {
             </AlertDescription>
           </Alert>
         )}
-        <div className={cn(WATCH_GRID_CLASS, "xl:grid xl:grid-cols-12")}>
-          <div className={watchPlayerColumnClass()}>
-            <div className={watchPlayerFrameClass(isMobileApp)}>{player}</div>
-            <div className="flex flex-col items-start justify-between gap-3 sm:flex-row sm:items-center">
+        <FoldableWatchLayout className={cn(WATCH_GRID_CLASS, "xl:grid xl:grid-cols-12", cinema && 'cinema-watch-grid')}>
+          <div data-cinema-player-column className={watchPlayerColumnClass()}>
+            <div data-cinema-watch-frame className={watchPlayerFrameClass(isMobileApp)}>{player}</div>
+            <div data-cinema-watch-details className="flex flex-col items-start justify-between gap-3 sm:flex-row sm:items-center">
               <div className="min-w-0">
                 <h1 className="font-display text-lg font-bold md:text-2xl">
                   {entries[currentIdx]?.number != null
@@ -525,7 +528,7 @@ export default function CustomWatchPage() {
                 </button>
               </div>
             </div>
-            <GlassPanel className="p-4 md:p-5">
+            <GlassPanel data-cinema-source-panel className="p-4 md:p-5">
               <div className="mb-4 flex min-w-0 items-center justify-between gap-3">
                 <div className="flex items-center gap-2 text-sm font-medium text-muted-foreground">
                   <Server className="size-4" />
@@ -611,9 +614,14 @@ export default function CustomWatchPage() {
                 }))}
               />
             </GlassPanel>
-            <CustomCatalogComments catalog={catalog} source={source} />
+            <div data-cinema-watch-details><CustomCatalogComments catalog={catalog} source={source} /></div>
           </div>
-          <aside className="min-w-0 xl:col-span-3">
+          {cinema ? <CinemaWatchEpisodes
+            episodes={entries.map(entry => ({ id: entry.id, number: entry.number ?? undefined, title: entry.label }))}
+            selectedId={episodeId}
+            poster={info?.image}
+            onSelect={goEntry}
+          /> : <aside className="foldable-watch-episodes min-w-0 xl:col-span-3">
             <GlassPanel className={WATCH_EPISODE_PANEL_CLASS}>
               <div className="mb-4 flex items-center gap-3">
                 <ListVideo className="size-5 text-primary" />
@@ -711,10 +719,10 @@ export default function CustomWatchPage() {
                 </nav>
               )}
             </GlassPanel>
-          </aside>
-        </div>
-      </main>
-      <MobileNav />
+          </aside>}
+        </FoldableWatchLayout>
+      </CinemaWatchPage>
+      {!cinema && <MobileNav />}
     </div>
   );
 }

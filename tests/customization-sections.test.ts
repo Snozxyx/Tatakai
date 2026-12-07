@@ -15,6 +15,15 @@ describe('home customization identities and paging', () => {
   test('a new custom section starts before an already saved feed position', () => {
     expect(arrangeSectionIds(['hero', 'updates', 'feed'], ['updates', 'feed', 'hero'], ['new'], 'feed')).toEqual(['updates', 'new', 'feed', 'hero']);
   });
+  test('the library comparison stays visible when upgrading a saved home with an infinite feed', () => {
+    const defaults = ['hero', 'library-comparison', 'updates', 'feed'];
+    const placement = ['library-comparison'];
+    expect(arrangeSectionIds(defaults, ['updates', 'feed', 'hero'], ['custom'], 'feed', placement))
+      .toEqual(['updates', 'library-comparison', 'custom', 'feed', 'hero']);
+    expect(arrangeSectionIds(defaults, ['hero', 'updates', 'feed', 'library-comparison'], [], 'feed', placement))
+      .toEqual(['hero', 'updates', 'feed', 'library-comparison']);
+    expect(arrangeSectionIds(defaults, undefined, [], 'feed', placement)).toEqual(defaults);
+  });
   test('keyboard moves have the same boundaries as dragging and retain unloaded shelves', () => {
     expect(moveSection(['a', 'b', 'c'], 'b', -1)).toEqual(['b', 'a', 'c']);
     expect(moveSection(['a', 'b', 'c'], 'a', -1)).toEqual(['a', 'b', 'c']);

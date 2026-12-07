@@ -1,14 +1,18 @@
 import { useHistoryPreference } from '@/hooks/ui/useHistoryPreference';
+import { useIncognito } from '@/hooks/user/useIncognito';
+import { useRecentTitleVisits } from '@/hooks/user/useRecentTitleVisits';
+import { rememberSearch, removeSearch, useSearchHistory } from '@/lib/searchHistory';
 import '@/components/layout/catalog-polish.css';
 import { useScrollRestoration } from '@/hooks/ui/useScrollRestoration';
 import { mergeCatalog } from '@/lib/catalogMerge';
+import { selectSearchTitle } from '@/lib/titleLanguage';
 import { ThemedCheckbox } from '@/components/ui/themed-checkbox';
 import { ThemedSelect } from '@/components/ui/themed-select';
 import uiI18n from '@/lib/uiI18n';
 import { searchCompatibility } from '@/core/extensions/compatibility/content';
 import { EXTENSION_INSTALLED_EVENT } from '@/core/extensions/ecosystems';
 import { useUiTranslation } from '@/hooks/ui/useUiTranslation';
-import { useSearchParams, useNavigate, useParams } from "react-router-dom";
+import { Link, useSearchParams, useNavigate, useParams } from "react-router-dom";
 import { Background } from "@/components/layout/Background";
 import { Sidebar } from "@/components/layout/Sidebar";
 import { MobileNav } from "@/components/layout/MobileNav";
@@ -33,7 +37,8 @@ import { useRef, useCallback, useState, useEffect, useMemo } from "react";
 import { useQuery, useInfiniteQuery } from "@tanstack/react-query";
 import { searchCharacters } from "@/core/content/character-client";
 import { fetchProducerAnimes } from "@/lib/api";
-import { getMangaTagOptions } from "@/core/content/manga-tag-search";
+import { getMangaTagOptions, type MangaTagSource } from "@/core/content/manga-tag-search";
+import { getAdultMode, getContentModeCacheKey } from '@/lib/adultMode';
 import { AppliedFilters } from '@/components/search/AppliedFilters';
 import { Button } from '@/components/ui/button';
 import { type MangaSearchOptions } from "@/core/content/manga-client";
@@ -42,6 +47,7 @@ import { UnifiedMediaCard } from "@/components/UnifiedMediaCard";
 import { useContentSafetySettings } from "@/hooks/user/useContentSafetySettings";
 import { isExplicitExtensionContent } from '@/lib/contentSafety';
 import { isExplicitMangaSearchQuery, inferMangaAdultFlag, inferAnimeAdultFlag } from "@/lib/contentSafety";
+import { DiscoverySearchDialog } from '@/components/modals/DiscoverySearchDialog';
 import { extensionRegistry } from "@/core/extensions/ExtensionRegistry";
 import { DiscoverHero } from '@/components/anime/discover/DiscoverHero';
 import { PillGroup } from '@/components/anime/discover/PillGroup';
@@ -90,6 +96,12 @@ function useExtensionSearch(query: string, enabled: boolean, kind?: 'watch' | 'r
 
 export default function SearchPage() {
   useUiTranslation();
+  const adultMode = getAdultMode() === 'adult';
+  const incognito = useIncognito();
+  const recentTitleVisits = useRecentTitleVisits();
+  const recentSearches = useSearchHistory().slice(0, 10);
+  const visibleTitleVisits = incognito ? [] : recentTitleVisits.filter(visit => adultMode || !visit.adult);
+  const tagCatalogScope = getContentModeCacheKey();
   const [searchParams, setSearchParams] = useSearchParams();
   const { producerName } = useParams<{ producerName?: string }>();
   const navigate = useNavigate();
@@ -232,26 +244,31 @@ export default function SearchPage() {
     return Array.from(new Set([...values, ...(packed ? packed.split(',') : []), ...generic].filter(Boolean)));
   });
   const [selectedMangaTags, setSelectedMangaTags] = useHistoryPreference<string[]>('selectedMangaTags', () => {
+    if (searchParams.get('mangaTagSource') === 'pornhwadb' && !adultMode) return [];
     const values = searchParams.getAll('mangaTag').concat(searchParams.getAll('manwhaTag'));
     const packed = searchParams.get('mangaTags') || searchParams.get('manwhaTags');
     const typeParam = searchParams.get('type');
     const generic = typeParam === 'manga' ? searchParams.getAll('tag').concat(searchParams.get('tags')?.split(',') ?? []) : [];
     return Array.from(new Set([...values, ...(packed ? packed.split(',') : []), ...generic].filter(Boolean)));
   });
-  const [mangaTagSource, setMangaTagSource] = useHistoryPreference<'anilist' | 'mangabaka' | undefined>('mangaTagSource', () => {
+  const [mangaTagSource, setMangaTagSource] = useHistoryPreference<MangaTagSource | undefined>('mangaTagSource', () => {
     const source = searchParams.get('mangaTagSource');
-    return source === 'anilist' || source === 'mangabaka' ? source : undefined;
+    return source === 'anilist' || source === 'mangabaka' || (source === 'pornhwadb' && adultMode) ? source : undefined;
   });
   const { data: mangaBakaTags = [] } = useQuery({
-    queryKey: ['mangabaka-tags'], queryFn: () => getMangaTagOptions('mangabaka'),
+    queryKey: ['mangabaka-tags', tagCatalogScope], queryFn: () => getMangaTagOptions('mangabaka'),
     enabled: showAdvancedAssist && mangaTagSource === 'mangabaka', staleTime: 24 * 60 * 60 * 1000,
+  });
+  const { data: pornhwaTags = [], isLoading: pornhwaTagsLoading, error: pornhwaTagsError, refetch: refetchPornhwaTags } = useQuery({
+    queryKey: ['pornhwadb-tags', tagCatalogScope], queryFn: () => getMangaTagOptions('pornhwadb'),
+    enabled: adultMode && showAdvancedAssist && mangaTagSource === 'pornhwadb', staleTime: 60 * 60 * 1000,
   });
   const [tagSearch, setTagSearch] = useState('');
   const [mangaTagSearch, setMangaTagSearch] = useState('');
   const [showSpoilerTags, setShowSpoilerTags] = useState(false);
 
   const { data: anilistTags = [] } = useQuery({
-    queryKey: ['anilist-media-tags'],
+    queryKey: ['anilist-media-tags', tagCatalogScope],
     queryFn: () => getMangaTagOptions('anilist'),
     staleTime: 24 * 60 * 60 * 1000,
     enabled: showAdvancedAssist,
@@ -374,7 +391,7 @@ export default function SearchPage() {
   }, [anilistTags, contentSafetySettings.showAdultEverywhere, showSpoilerTags]);
 
   const filteredTagOptions = useMemo(() => groupTagOptions(tagSearch), [groupTagOptions, tagSearch]);
-  const filteredMangaTagOptions = useMemo(() => groupTagOptions(mangaTagSearch, mangaTagSource === 'mangabaka' ? mangaBakaTags : anilistTags), [groupTagOptions, mangaTagSearch, mangaTagSource, mangaBakaTags, anilistTags]);
+  const filteredMangaTagOptions = useMemo(() => groupTagOptions(mangaTagSearch, mangaTagSource === 'pornhwadb' ? pornhwaTags : mangaTagSource === 'mangabaka' ? mangaBakaTags : anilistTags), [groupTagOptions, mangaTagSearch, mangaTagSource, pornhwaTags, mangaBakaTags, anilistTags]);
   const explicitMangaQuery = useMemo(() => isExplicitMangaSearchQuery(query), [query]);
   const allowAdultAnime = useMemo(
     () => contentSafetySettings.showAdultEverywhere || explicitMangaQuery,
@@ -794,7 +811,7 @@ export default function SearchPage() {
 
           return {
             id: String(normalizedId),
-            name: fallbackTitle,
+            name: selectSearchTitle(manga, query, fallbackTitle),
             href: manga.href,
             poster: manga?.poster || "",
             type: manga?.type || manga?.mediaType || "manga",
@@ -832,7 +849,7 @@ export default function SearchPage() {
         })
         .filter(Boolean);
     });
-  }, [infiniteMangaData]);
+  }, [infiniteMangaData, query]);
 
   const allNovelResults = useMemo(() => {
     return mergeCatalog([], (infiniteNovelData?.pages || []).flatMap((page: any) => {
@@ -848,7 +865,7 @@ export default function SearchPage() {
           if (!normalizedId || !fallbackTitle) return null;
           return {
             id: String(normalizedId),
-            name: fallbackTitle, canonicalTitle: fallbackTitle, mediaType: 'novel',
+            name: selectSearchTitle(novel, query, fallbackTitle), canonicalTitle: fallbackTitle, mediaType: 'novel',
             poster: novel?.poster || '',
             type: 'novel',
             status: novel?.status || undefined,
@@ -868,7 +885,7 @@ export default function SearchPage() {
         })
         .filter(Boolean);
     }));
-  }, [infiniteNovelData]);
+  }, [infiniteNovelData, query]);
   const { data: aniListCharacterSearch, isLoading: loadingAniListCharacters } = useAniListCharacterSearch(query);
 
   const characterResults = useMemo(() => {
@@ -1057,6 +1074,8 @@ export default function SearchPage() {
     ['tag', 'tags', 'animeTag', 'animeTags', 'mangaTag', 'mangaTags', 'manwhaTag', 'manwhaTags', 'novelTag', 'novelTags'].forEach(key => next.delete(key));
     animeTags.forEach(tag => next.append('animeTag', tag));
     mangaTags.forEach(tag => next.append('mangaTag', tag));
+    if (mangaTags.length && mangaTagSource) next.set('mangaTagSource', mangaTagSource);
+    else next.delete('mangaTagSource');
     novelTags.forEach(tag => next.append('novelTag', tag));
     if (genre) next.delete('genre');
     setSearchParams(next, { replace: true });
@@ -1236,7 +1255,7 @@ export default function SearchPage() {
 
   useEffect(() => {
     const tagSource = searchParams.get('mangaTagSource');
-    setMangaTagSource(tagSource === 'anilist' || tagSource === 'mangabaka' ? tagSource : undefined);
+    setMangaTagSource(tagSource === 'anilist' || tagSource === 'mangabaka' || (tagSource === 'pornhwadb' && adultMode) ? tagSource : undefined);
     const typeParam = searchParams.get('type');
     if (typeParam === 'anime' || typeParam === 'manga' || typeParam === 'novel' || typeParam === 'character' || typeParam === 'all') {
       setResultType(typeParam as any);
@@ -1245,7 +1264,7 @@ export default function SearchPage() {
     const animeTags = searchParams.getAll('animeTag').concat(typeParam !== 'manga' && typeParam !== 'novel' ? genericTags : []);
     const mangaTags = typeParam === 'novel' ? [] : searchParams.getAll('mangaTag').concat(searchParams.getAll('manwhaTag')).concat(typeParam === 'manga' ? genericTags : []);
     setSelectedAnimeTags(Array.from(new Set(animeTags.concat(searchParams.get('animeTags')?.split(',') ?? []).filter(Boolean))));
-    setSelectedMangaTags(Array.from(new Set(mangaTags.concat((searchParams.get('mangaTags') || searchParams.get('manwhaTags'))?.split(',') ?? []).filter(Boolean))));
+    setSelectedMangaTags(tagSource === 'pornhwadb' && !adultMode ? [] : Array.from(new Set(mangaTags.concat((searchParams.get('mangaTags') || searchParams.get('manwhaTags'))?.split(',') ?? []).filter(Boolean))));
     const novelTags = searchParams.getAll('novelTag').concat(searchParams.get('novelTags')?.split(',') ?? [], typeParam === 'novel' ? genericTags.concat(searchParams.getAll('mangaTag'), searchParams.get('mangaTags')?.split(',') ?? []) : []);
     const novelTagSource = searchParams.get('novelTagSource') || (typeParam === 'novel' ? searchParams.get('mangaTagSource') : undefined);
     const linkedNovelFilters: NovelSearchOptions = {
@@ -1266,7 +1285,7 @@ export default function SearchPage() {
       setAnimeGenreFilter(slug);
       setLocalAnimeGenre(slug);
     }
-  }, [searchParams]);
+  }, [searchParams, adultMode]);
 
   useEffect(() => {
     if (!shouldDelaySecondaryStreams) {
@@ -1302,12 +1321,7 @@ export default function SearchPage() {
     updateSearchInput(term);
     setQuery(term);
     if (term) {
-      try {
-        const history = localStorage.getItem('tatakai_search_history');
-        let searches: string[] = history ? JSON.parse(history) : [];
-        searches = [term, ...searches.filter(s => s !== term)].slice(0, 20); // keep 20 max
-        localStorage.setItem('tatakai_search_history', JSON.stringify(searches));
-      } catch { }
+      rememberSearch(term);
       navigate(`/search?q=${encodeURIComponent(term)}`);
     } else {
       navigate('/search');
@@ -1322,31 +1336,9 @@ export default function SearchPage() {
     }
   };
 
-  // show all recent searches
-  const [recentSearches, setRecentSearches] = useState<string[]>([]);
-  useEffect(() => {
-    try {
-      const searches = localStorage.getItem('tatakai_search_history');
-      if (searches) {
-        const parsed = JSON.parse(searches) as string[];
-        setRecentSearches(parsed.slice(0, 10)); // show last 10
-      }
-    } catch {
-      setRecentSearches([]);
-    }
-  }, []);
-
   const runRecentSearch = (term: string) => {
     updateSearchInput(term);
     navigate(`/search?q=${encodeURIComponent(term)}`);
-  };
-
-  const deleteSearchItem = (term: string) => {
-    try {
-      const updated = recentSearches.filter(s => s !== term);
-      setRecentSearches(updated);
-      localStorage.setItem('tatakai_search_history', JSON.stringify(updated));
-    } catch { }
   };
 
   const showAnimeResults = (resultType === 'all' || resultType === 'anime') && (query.length > 0 || animeFilterActive || genreFilterActive || tagFilterActive || catalogSortActive);
@@ -1400,7 +1392,7 @@ export default function SearchPage() {
         )}
 
         {/* Search aligns with the controls and results below it. */}
-        <div className="mb-8">
+        <div className="mb-8 flex max-w-5xl flex-wrap items-center gap-2">
           <form
             onSubmit={handleSearch}
             onBlur={(e) => {
@@ -1409,10 +1401,10 @@ export default function SearchPage() {
             onKeyDown={(e) => {
               if (e.key === 'Escape') closeSuggestions();
             }}
-            className="relative z-30 w-full max-w-3xl"
+            className="relative z-30 w-full sm:min-w-0 sm:flex-1"
           >
             <div className="premium-search-field relative flex items-center rounded-[10px]">
-              <Search className="absolute left-5 top-1/2 -translate-y-1/2 w-5 h-5 text-primary pointer-events-none" />
+              <Search className="absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground pointer-events-none" strokeWidth={1.5} aria-hidden />
               <Input
                 ref={searchInputRef}
                 id="tatakai-search-page-input"
@@ -1447,7 +1439,7 @@ export default function SearchPage() {
                 )}
                 <button
                   type="submit"
-                  className="px-4 h-11 md:h-9 rounded-lg bg-primary text-primary-foreground font-medium text-sm hover:brightness-110 active:scale-[0.98] transition-[color,background-color,border-color,opacity,transform]"
+                  className="h-10 rounded-lg bg-primary px-4 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90 md:h-9"
                 >
                   {uiI18n.t('app.search_bce06414')}
                 </button>
@@ -1463,6 +1455,7 @@ export default function SearchPage() {
               onClose={closeSuggestions}
             />
           </form>
+          {!isProducerRoute && <DiscoverySearchDialog />}
         </div>
 
         <div className="t-acc search-control-section mb-8 md:mb-10" data-open={showAdvancedAssist}>
@@ -1925,10 +1918,11 @@ export default function SearchPage() {
                     <div className="flex items-center gap-2">
                       <Tags className="w-3.5 h-3.5 text-primary" />
                       <ThemedSelect aria-label={uiI18n.t('app.manga_tag_catalog_3c6109dc')} value={mangaTagSource || 'anilist'}
-                        onChange={(event) => { setMangaTagSource(event.target.value as 'anilist' | 'mangabaka'); setSelectedMangaTags([]); }}
+                        onChange={(event) => { setMangaTagSource(event.target.value as MangaTagSource); setSelectedMangaTags([]); }}
                         className="min-h-11 rounded-lg border border-border bg-background px-3 text-sm">
                         <option value="anilist">{uiI18n.t('app.anilist_tags_57a023ee')}</option>
                         <option value="mangabaka">{uiI18n.t('app.mangabaka_tags_982685a1')}</option>
+                        {adultMode && <option value="pornhwadb">PornhwaDB tags</option>}
                       </ThemedSelect>
                     </div>
                     <Input
@@ -1963,13 +1957,17 @@ export default function SearchPage() {
                         <span className="text-xs text-muted-foreground">{uiI18n.t('app.no_manga_tags_selected_05d6ce1a')}</span>
                       )}
                     </div>
-                    <TagGroupCloud
+                    {mangaTagSource === 'pornhwadb' && pornhwaTagsError ? (
+                      <p role="alert" className="text-xs text-destructive">{pornhwaTagsError.message} <button type="button" className="underline" onClick={() => void refetchPornhwaTags()}>{uiI18n.t('app.retry_tags_55aa8994')}</button></p>
+                    ) : mangaTagSource === 'pornhwadb' && pornhwaTagsLoading ? (
+                      <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" aria-label="Loading PornhwaDB tags" />
+                    ) : <TagGroupCloud
                       groups={filteredMangaTagOptions}
                       selected={selectedMangaTags}
                       onToggle={(name) => setSelectedMangaTags((current) => current.includes(name) ? current.filter((value) => value !== name) : [...current, name])}
                       maxHeightClass="max-h-40"
                       emptyText={uiI18n.t('app.no_tags_match_that_search_b5b4f8be')}
-                    />
+                    />}
                   </div>
 
                   <div className="flex items-center gap-2 p-3 rounded-xl bg-background/70 border border-white/10 hover:border-primary/30 transition-[color,background-color,border-color,opacity,transform] cursor-pointer group" onClick={() => setLocalMangaAdult(!localMangaAdult)}>
@@ -2315,6 +2313,31 @@ export default function SearchPage() {
           </div>
         )}
 
+        {!hasSearchContext && !isProducerRoute && visibleTitleVisits.length > 0 && (
+          <section aria-labelledby="search-recent-titles" className="mt-6 min-w-0">
+            <h2 id="search-recent-titles" className="mb-3 text-sm font-semibold">
+              {uiI18n.t('privacy.recentlyViewed')}
+            </h2>
+            <ul className="flex gap-3 overflow-x-auto px-1 py-1">
+              {visibleTitleVisits.map(visit => (
+                <li key={visit.path} className="w-40 shrink-0 sm:w-48">
+                  <Link
+                    to={visit.path}
+                    className="flex h-full items-center gap-3 rounded-xl border border-border/60 bg-card/60 p-2 hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"
+                  >
+                    {visit.poster ? (
+                      <img src={getProxiedImageUrl(visit.poster)} alt="" loading="lazy" className="h-12 w-8 shrink-0 rounded object-cover" />
+                    ) : (
+                      <Film aria-hidden="true" className="mx-1 h-6 w-6 shrink-0 text-muted-foreground" />
+                    )}
+                    <span className="line-clamp-2 text-sm font-medium">{visit.title}</span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+
         {hasSearchContext ? (
           hybridLoading && !hasAnyResult ? (
             <PosterGridSkeleton count={14} className="mt-6" />
@@ -2453,7 +2476,7 @@ export default function SearchPage() {
           )
         ) : (
           <div className="mt-8 flex w-full flex-col items-center text-center">
-            {recentSearches.length > 0 && (
+            {!incognito && recentSearches.length > 0 && (
               <div className="mb-8 w-full max-w-3xl">
                 <p className="mb-3 text-xs font-medium normal-case tracking-normal text-muted-foreground">{uiI18n.t('app.recent_searches_a73d2913')}</p>
                 <div className="flex flex-wrap justify-center gap-2.5">
@@ -2466,7 +2489,7 @@ export default function SearchPage() {
                         {term}
                       </button>
                       <button
-                        onClick={(e) => { e.stopPropagation(); deleteSearchItem(term); }}
+                        onClick={() => removeSearch(term)}
                         className="opacity-0 group-hover:opacity-100 transition-opacity ml-1 text-muted-foreground hover:text-destructive"
                         title={uiI18n.t('app.remove_e963907d')}
                       >

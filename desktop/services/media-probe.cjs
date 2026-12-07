@@ -197,6 +197,7 @@ class MediaProbeService {
                     index: s.index,
                     type: s.codec_type, // 'video', 'audio', 'subtitle'
                     codec: s.codec_name,
+                    frameRate: s.avg_frame_rate || s.r_frame_rate,
                     language: s.tags?.language || s.tags?.LANGUAGE || 'und',
                     title: s.tags?.title || s.tags?.TITLE || `${s.codec_type} track ${idx}`,
                     default: !!(s.disposition?.default),
@@ -285,8 +286,8 @@ class MediaProbeService {
                 .inputOptions(...inputOptions)
                 .outputOptions([
                     `-map 0:${trackIndex}?`,
-                    format === 'ass' ? '-c:s copy' : '-c:s webvtt',
-                    format === 'ass' ? '-f ass' : '-f webvtt',
+                    format === 'ass' || format === 'mks' ? '-c:s copy' : '-c:s webvtt',
+                    format === 'mks' ? '-f matroska' : format === 'ass' ? '-f ass' : '-f webvtt',
                     '-v quiet',
                     '-map_metadata -1',
                     '-map_chapters -1'
@@ -294,6 +295,7 @@ class MediaProbeService {
 
             const hasRealSubtitles = () => {
                 try {
+                    if (format === 'mks') return fs.statSync(outputPath).size > 512;
                     if (!fs.existsSync(outputPath)) return false;
                     const stat = fs.statSync(outputPath);
                     if (stat.size < 30) return false; // Too small to contain any cues

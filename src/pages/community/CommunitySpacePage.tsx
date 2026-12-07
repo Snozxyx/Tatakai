@@ -6,7 +6,6 @@ import { useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { ArrowLeft, Users, Check, Plus, Settings, Loader2, Crown, Shield, ChevronDown, LogOut, BadgeCheck, Info, Sparkles } from 'lucide-react';
-import { CommunitySidebar } from '@/components/community/feed/CommunitySidebar';
 import { MobileNav } from '@/components/layout/MobileNav';
 import { GlassPanel } from '@/components/ui/GlassPanel';
 import { Button } from '@/components/ui/button';
@@ -74,8 +73,7 @@ export default function CommunitySpacePage() {
   if (!community) {
     return (
       <div className="min-h-screen bg-background text-foreground">
-        <CommunitySidebar />
-        <main className={cn('relative z-10 w-full', isDesktopApp ? 'pl-24 lg:pl-28' : 'pl-0 md:pl-24 lg:pl-28')}>
+        <main className="relative z-10 w-full pl-0 md:pl-4 lg:pl-8">
           <div className="mx-auto max-w-2xl px-4 py-16 text-center">
             <h1 className="font-display text-2xl font-bold">{uiI18n.t('app.community_not_found_7f77fcb2')}</h1>
             <Button className="mt-4 rounded-full" onClick={() => navigate('/community')}>{uiI18n.t('app.back_to_community_58498a50')}</Button>
@@ -88,7 +86,6 @@ export default function CommunitySpacePage() {
 
   return (
     <div className="min-h-screen overflow-x-hidden bg-background text-foreground">
-      <CommunitySidebar />
 
       {/* Ambient banner bleed behind the whole page */}
       {community.banner_url && (
@@ -102,7 +99,7 @@ export default function CommunitySpacePage() {
         </div>
       )}
 
-      <main className={cn('relative z-10 w-full', isDesktopApp ? 'pl-24 lg:pl-28' : 'pl-0 md:pl-24 lg:pl-28')}>
+      <main className="relative z-10 w-full pl-0 md:pl-4 lg:pl-8">
         {/* Full-width cinematic banner; content retains its readable bounds. */}
         <div className="w-full">
         {/* ── Cinematic hero banner ── */}

@@ -1,0 +1,355 @@
+/* Morpher: reference research 2026-11-24, implementation 2026-11-25.
+   Craft and motion informed by transitions.dev and unslop by @heydamir (CC BY 4.0). */
+@font-face {
+  font-family: 'Morpher Geist';
+  src: url('/assets/fonts/geist-latin.woff2') format('woff2');
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+body[data-app-presentation='morpher'], [data-app-presentation='morpher'] {
+  --morpher-font: 'Morpher Geist', 'Geist', system-ui, sans-serif;
+  --morpher-press: 100ms;
+  --morpher-hover: 150ms;
+  --morpher-enter: 250ms;
+  --morpher-exit: 150ms;
+  --morpher-sheet-enter: 400ms;
+  --morpher-sheet-exit: 350ms;
+  --morpher-ease: cubic-bezier(.22, 1, .36, 1);
+  --morpher-dock-height: 64px;
+  font-family: var(--morpher-font);
+  color-scheme: dark;
+}
+
+/* A local draft and a custom profile form boundaries, including inside a
+   committed Morpher page. Portalled app controls remain in the body scope. */
+@scope (body[data-app-presentation='morpher'], [data-app-presentation='morpher']) to ([data-app-presentation='tatakai'], [data-profile-world='true']) {
+  :scope { --sidebar-width: 0px; --popover: var(--card); --popover-foreground: var(--card-foreground); --input: var(--border); --ring: var(--primary); }
+  .font-display, h1, h2, h3, h4, .ui-dialog, .ui-sheet, .ui-popup, .ui-button, input, textarea, select {
+    font-family: var(--morpher-font);
+  }
+  h1, h2, h3, h4 { font-weight: 500; letter-spacing: normal; }
+  h2 { font-size: 24px; line-height: 1.3; }
+  .morpher-shell { padding-left: 0 !important; }
+  [data-sidebar] { display: none !important; }
+  .morpher-shell[data-morpher-immersive='false'] .app-page {
+    width: 100%; max-width: 1200px; margin-inline: auto; padding-inline: 20px;
+  }
+  .morpher-shell[data-morpher-immersive='false'] .app-page > [data-desktop-header],
+  [data-mobile-header], [data-desktop-header], [data-mobile-nav], .mobile-nav-dock {
+    display: none;
+  }
+  .morpher-shell .app-page .app-page { padding-inline: 0; }
+  .morpher-context-controls {
+    display: flex; min-height: 48px; flex-wrap: wrap; align-items: center;
+    gap: 12px; margin-block: 8px 24px;
+  }
+  .morpher-context-controls > :first-child { margin-right: auto; }
+  .morpher-provider-search {
+    display: flex; align-items: center; gap: 8px; min-width: 0;
+    border: 1px solid hsl(var(--border) / .6); border-radius: 8px;
+    padding-inline: 12px; background: hsl(var(--card));
+  }
+  .morpher-provider-search input { min-width: 0; flex: 1; height: 44px; background: transparent; outline: none; }
+  .morpher-provider-search:focus-within { outline: 2px solid hsl(var(--primary)); outline-offset: 2px; }
+  .ui-button { border-radius: 8px; box-shadow: none; transition-duration: var(--morpher-press); }
+  .ui-button:active { --tw-scale-x: .98; --tw-scale-y: .98; }
+  .ui-button[disabled], .ui-button[aria-busy='true'] { --tw-scale-x: 1; --tw-scale-y: 1; }
+  .ui-input, .ui-textarea, .ui-select-trigger { border-radius: 8px; }
+  .ui-card, .glass, .glass-panel, .premium-filter-panel {
+    border-radius: 12px; border-color: hsl(var(--border) / .5);
+    background: hsl(var(--card)); box-shadow: none; backdrop-filter: none;
+  }
+  .ui-dialog, .ui-sheet, .ui-popup {
+    border-color: hsl(var(--border) / .6); background: hsl(var(--card));
+    box-shadow: 0 8px 32px rgb(0 0 0 / .25); backdrop-filter: none;
+  }
+  .ui-dialog { border-radius: 16px; }
+  .ui-popup { border-radius: 8px; padding: 4px; }
+  .ui-popup [data-highlighted] { background: hsl(var(--surface-hover)); color: hsl(var(--foreground)); }
+  .ui-backdrop { background: rgb(0 0 0 / .6); backdrop-filter: none; }
+  .ui-backdrop[data-state='open'] { animation: morpher-backdrop-in var(--morpher-enter) var(--morpher-ease) both; }
+  .ui-backdrop[data-state='closed'] { animation: morpher-backdrop-out var(--morpher-exit) var(--morpher-ease) both; }
+  .ui-dialog[data-state='open'] { animation: morpher-dialog-in var(--morpher-enter) var(--morpher-ease) both; }
+  .ui-dialog[data-state='closed'] { animation: morpher-dialog-out var(--morpher-exit) var(--morpher-ease) both; }
+  .ui-popup[data-state='open'] { animation-duration: var(--morpher-enter); animation-timing-function: var(--morpher-ease); }
+  .ui-popup[data-state='closed'] { animation-duration: var(--morpher-exit); animation-timing-function: var(--morpher-ease); }
+  .ui-sheet[data-state='open'] { animation-duration: var(--morpher-sheet-enter); animation-timing-function: var(--morpher-ease); }
+  .ui-sheet[data-state='closed'] { animation-duration: var(--morpher-sheet-exit); animation-timing-function: var(--morpher-ease); }
+  .catalog-tabs, .feed-tabs, .t-tabs { --tabs-bar-bg: hsl(var(--muted)); --tabs-pill-bg: hsl(var(--surface-hover)); --tabs-text-active: hsl(var(--foreground)); --tabs-text-muted: hsl(var(--muted-foreground)); border-radius: 8px; }
+  .catalog-tabs .t-tab, .catalog-tabs .t-tabs-pill { border-radius: 6px; }
+  .t-tabs-pill { transition-duration: var(--morpher-enter); }
+  [data-home-section] { min-width: 0; margin-bottom: 32px; }
+  [data-home-section='spotlight'] { margin-bottom: 32px; }
+  .home-custom-section { padding-block: 0; }
+  .home-custom-section[data-section-background='true'] { padding: 20px; border-radius: 12px; }
+  .custom-card { box-shadow: none; }
+  .custom-card .custom-card-poster { border-radius: 12px; }
+  .customization-preview { font-family: var(--morpher-font); }
+  .morpher-theme-choice { border-radius: 12px; }
+  .settings-section, [data-settings-section] { border-radius: 12px; box-shadow: none; }
+  .morpher-shell:not([data-profile-world='true']) #main-content { min-width: 0; }
+  .morpher-shell[data-morpher-immersive='false'] #main-content > :first-child {
+    animation: morpher-page-in var(--morpher-enter) var(--morpher-ease) both;
+  }
+  @media (max-width: 767px) {
+    h2 { font-size: 20px; }
+    .morpher-shell[data-morpher-immersive='false'] { padding-bottom: calc(var(--morpher-dock-height) + 16px + env(safe-area-inset-bottom, 0px)); }
+    .morpher-shell[data-morpher-immersive='false'] .app-page { padding-inline: 16px; }
+    [data-home-section] { margin-bottom: 28px; }
+    .morpher-context-controls { gap: 8px; margin-bottom: 20px; }
+    .ui-button, .ui-select-trigger { min-height: 44px; }
+    .ui-sheet[data-sheet-side='bottom'] { padding-bottom: calc(20px + env(safe-area-inset-bottom, 0px)); border-radius: 16px 16px 0 0; }
+  }
+}
+
+.morpher-app-header {
+  position: sticky; top: 0; z-index: 45; width: 100%;
+  background: hsl(var(--background) / .97); font-family: var(--morpher-font);
+  border-bottom: 1px solid hsl(var(--border) / .25);
+}
+.desktop-app .morpher-app-header { top: 32px; }
+html.mac-app .morpher-app-header, html.titlebar-hidden .morpher-app-header { top: 0; }
+.morpher-header-inner {
+  display: grid; grid-template-columns: 1fr minmax(180px, 400px) 1fr;
+  align-items: center; gap: 20px; max-width: 1200px; min-height: 80px;
+  margin-inline: auto; padding: 12px 20px;
+}
+.morpher-brand-group, .morpher-header-actions { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.morpher-header-actions { justify-content: flex-end; }
+.morpher-brand { display: inline-flex; align-items: center; gap: 8px; color: hsl(var(--foreground)); text-decoration: none; }
+.morpher-brand img { width: 32px; height: 32px; object-fit: contain; }
+.morpher-brand span { font-size: 20px; font-weight: 600; letter-spacing: -.3px; }
+.morpher-icon-button, .morpher-nav-row, .morpher-search-trigger, .morpher-dock-button, .morpher-catalog-button {
+  appearance: none; color: hsl(var(--foreground)); font-family: var(--morpher-font);
+  transition: background-color 150ms var(--morpher-ease), color 150ms var(--morpher-ease), transform 100ms ease-in-out;
+}
+.morpher-icon-button { display: inline-grid; place-items: center; width: 44px; height: 44px; flex: 0 0 44px; border-radius: 8px; }
+.morpher-icon-button:hover { background: hsl(var(--muted)); }
+.morpher-icon-button:active, .morpher-search-trigger:active, .morpher-dock-button:active { transform: scale(.98); }
+.morpher-icon-button:focus-visible, .morpher-search-trigger:focus-visible, .morpher-nav-row:focus-visible, .morpher-dock-button:focus-visible { outline: 2px solid hsl(var(--primary)); outline-offset: 2px; }
+.morpher-icon-button svg { width: 20px; height: 20px; stroke-width: 1.5; }
+.morpher-search-trigger { display: flex; align-items: center; gap: 12px; height: 48px; width: 100%; padding-inline: 16px; background: hsl(var(--muted)); border-radius: 8px; text-align: left; color: hsl(var(--muted-foreground)); }
+.morpher-search-trigger > span { margin-right: auto; font-size: 16px; }
+.morpher-search-trigger svg { width: 20px; height: 20px; }
+.morpher-search-trigger kbd { font-family: inherit; font-size: 12px; padding: 3px 6px; border-radius: 4px; background: hsl(var(--background)); }
+.morpher-mobile-search { display: none; }
+.morpher-navigation { width: min(300px, 88vw) !important; max-width: 300px !important; padding: calc(24px + env(safe-area-inset-top, 0px)) 16px calc(20px + env(safe-area-inset-bottom, 0px)); font-family: var(--morpher-font); }
+.morpher-navigation .morpher-brand { margin-bottom: 20px; }
+.desktop-app .morpher-navigation { top: 32px; height: calc(100dvh - 32px); }
+html.mac-app .morpher-navigation, html.titlebar-hidden .morpher-navigation { top: 0; height: 100dvh; }
+.morpher-nav-group + .morpher-nav-group { margin-top: 24px; }
+.morpher-nav-group-title { margin: 0 12px 8px; font-size: 12px; font-weight: 500; color: hsl(var(--muted-foreground)); }
+.morpher-nav-row { display: flex; align-items: center; gap: 12px; min-height: 40px; width: 100%; padding: 8px 12px; border-radius: 8px; font-size: 14px; text-align: left; }
+.morpher-nav-row svg { width: 18px; height: 18px; flex: 0 0 18px; stroke-width: 1.5; }
+.morpher-nav-row:hover { background: hsl(var(--muted)); }
+.morpher-nav-row[aria-current='page'] { background: hsl(var(--muted)); color: hsl(var(--primary)); }
+.morpher-dock { display: none; }
+.morpher-desktop-sidebar { display: none; }
+.morpher-sidebar-brand { display: grid; min-height: 52px; place-items: center; }
+.morpher-sidebar-brand img { width: 32px; height: 32px; object-fit: contain; }
+.morpher-desktop-navigation { flex: 1; min-height: 0; overflow-y: auto; overflow-x: clip; overscroll-behavior: contain; padding-block: 8px; }
+.morpher-desktop-navigation:focus-visible { outline: 2px solid hsl(var(--primary)); outline-offset: -2px; border-radius: 8px; }
+.morpher-sidebar-system { display: flex; flex-direction: column; align-items: center; gap: 4px; padding-block: 12px; }
+.morpher-nav-row:active { transform: scale(.99); }
+
+/* Scroll remains available by wheel, touch and keyboard; only the chrome is hidden. */
+html:has(body[data-app-presentation='morpher']),
+body[data-app-presentation='morpher'], body[data-app-presentation='morpher'] *,
+[data-app-presentation='morpher'], [data-app-presentation='morpher'] * { scrollbar-width: none; }
+html:has(body[data-app-presentation='morpher'])::-webkit-scrollbar,
+body[data-app-presentation='morpher']::-webkit-scrollbar,
+body[data-app-presentation='morpher'] *::-webkit-scrollbar,
+[data-app-presentation='morpher']::-webkit-scrollbar,
+[data-app-presentation='morpher'] *::-webkit-scrollbar { display: none; width: 0; height: 0; }
+html:has(body[data-app-presentation='morpher']), body[data-app-presentation='morpher'] { overflow-x: clip; }
+
+@media (min-width: 1024px) {
+  body[data-app-presentation='morpher']:has(.morpher-desktop-sidebar) { --morpher-sidebar-width: 76px; }
+  body[data-app-presentation='morpher']:has(.morpher-desktop-sidebar[data-expanded='true']) { --morpher-sidebar-width: 240px; }
+  body[data-app-presentation='morpher'] .morpher-shell[data-morpher-immersive='false'] { padding-left: var(--morpher-sidebar-width, 76px) !important; transition: padding-left 250ms var(--morpher-ease); }
+  .morpher-desktop-sidebar { display: flex; flex-direction: column; position: fixed; inset: 0 auto 0 0; z-index: 46; width: var(--morpher-sidebar-width, 76px); padding-inline: 12px; border-right: 1px solid hsl(var(--border) / .35); background: hsl(var(--background)); font-family: var(--morpher-font); transition: width 250ms var(--morpher-ease); }
+  .desktop-app .morpher-desktop-sidebar { top: 32px; }
+  html.mac-app .morpher-desktop-sidebar, html.titlebar-hidden .morpher-desktop-sidebar { top: 0; }
+  .morpher-desktop-sidebar[data-expanded='false'] .morpher-nav-row { justify-content: center; padding: 10px; margin-bottom: 4px; min-height: 44px; gap: 0; }
+  .morpher-desktop-sidebar[data-expanded='false'] .morpher-nav-row > span { display: none; }
+  .morpher-desktop-sidebar[data-expanded='true'] .morpher-sidebar-brand { justify-content: start; padding-left: 12px; }
+  body:not(.native-app)[data-app-presentation='morpher']:has(.morpher-desktop-sidebar) .morpher-shell[data-morpher-immersive='false'] {
+    padding-left: calc(var(--morpher-sidebar-width) + 24px) !important;
+  }
+  body:not(.native-app) .morpher-desktop-sidebar {
+    inset: 50% auto auto 16px;
+    translate: 0 -50%;
+    max-height: calc(100dvh - 32px);
+    border: 1px solid hsl(var(--border) / .4);
+    border-radius: 28px;
+    background: hsl(var(--background) / .86);
+    backdrop-filter: blur(16px);
+  }
+}
+@media (max-width: 1023px) {
+  .morpher-header-inner { display: flex; justify-content: space-between; gap: 8px; min-height: 60px; padding: calc(4px + env(safe-area-inset-top, 0px)) 12px 4px; }
+  .morpher-brand-group { flex: 1; gap: 4px; }
+  .morpher-brand img { display: none; }
+  .morpher-search-trigger { display: none; }
+  .morpher-mobile-search { display: inline-grid; }
+  .morpher-header-actions { gap: 0; }
+  .morpher-header-actions > .morpher-social-actions { display: none; }
+}
+
+@scope (body[data-app-presentation='morpher'], [data-app-presentation='morpher']) to ([data-app-presentation='tatakai'], [data-profile-world='true']) {
+  [data-custom-card='morpher:poster'] { overflow: hidden; background: hsl(var(--card)); }
+  [data-custom-card='morpher:poster'] [data-media-controls] { margin-top: 0; padding: 8px 12px; }
+}
+.morpher-poster-preview { height: 64px; display: flex; align-items: flex-start; gap: 6px; padding: 8px; border-radius: 8px; background: #1d1e20; }
+.morpher-poster-preview span { display: block; width: 22px; height: 36px; border-radius: 3px; background: #444; border-bottom: 3px solid #8e7ce6; }
+.morpher-poster-preview span:nth-child(2) { background: #38383d; }
+.morpher-poster-preview span:nth-child(3) { background: #55545a; }
+.morpher-poster-preview span:nth-child(4) { background: #313234; }
+.morpher-theme-preview { max-width: 1200px; font-family: var(--morpher-font); }
+
+/* Home collections share a measured layout, but each card keeps its own
+   footprint: portrait covers, landscape episodes and horizontal reading cards. */
+@scope (body[data-app-presentation='morpher'], [data-app-presentation='morpher']) to ([data-app-presentation='tatakai'], [data-profile-world='true']) {
+  [data-home-section] { --morpher-resume-width: 320px; --morpher-episode-width: 260px; }
+  .home-custom-section[data-section-density='compact'] { --morpher-resume-width: 280px; --morpher-episode-width: 224px; }
+  .home-custom-section[data-section-density='spacious'] { --morpher-resume-width: 360px; --morpher-episode-width: 320px; }
+  .morpher-shell [data-home-sections] { display: flex; flex-direction: column; gap: 32px; }
+  .morpher-shell [data-home-sections] > *,
+  .morpher-home-section > *, .morpher-home-section .home-custom-section > section,
+  .morpher-home-section > .home-custom-section > div > section:only-child {
+    margin-block: 0 !important;
+  }
+  .morpher-home-section .home-section-heading { margin-bottom: 16px; }
+  .morpher-home-section .balanced-spotlight { margin-bottom: 0 !important; }
+  .home-section-heading + [data-morpher-collection] { margin-top: 0 !important; }
+  .morpher-home-section[data-home-section] [data-morpher-collection][style] {
+    display: grid !important; gap: var(--section-gap, 16px) !important;
+    width: 100%; max-width: 100%; min-width: 0; margin-inline: 0;
+    padding-inline: 0; grid-template-rows: none !important; height: auto !important;
+    align-items: stretch; scroll-snap-type: x proximity;
+  }
+  .morpher-home-section[data-home-section] [data-morpher-collection='grid'][style] {
+    grid-template-columns: repeat(calc(var(--morpher-columns, 1) * 2), minmax(0, 1fr)) !important;
+    grid-auto-flow: row; overflow: visible !important;
+  }
+  .morpher-home-section[data-home-section] [data-morpher-collection='shelf'][style] {
+    grid-template-columns: none !important; grid-auto-flow: column;
+    grid-auto-columns: calc((100% - (var(--morpher-columns, 1) - 1) * var(--section-gap, 16px)) / var(--morpher-columns, 1));
+    overflow-x: auto !important; overflow-y: hidden !important; padding-block: 4px;
+  }
+  .morpher-home-section[data-home-section] [data-morpher-collection='shelf'][data-fixed-card-row][style] { display: grid !important; }
+  .morpher-home-section[data-home-section] [data-morpher-collection][style] [data-morpher-item] {
+    width: 100% !important; min-width: 0 !important; max-width: 100% !important;
+    grid-row: auto !important; flex-shrink: 0; scroll-snap-align: start;
+  }
+  .morpher-home-section[data-home-section] [data-morpher-collection='grid'][style] [data-morpher-item] {
+    grid-column: var(--morpher-card-start, auto) / span 2 !important;
+  }
+  .morpher-home-section[data-home-section] [data-morpher-collection='shelf'][style] [data-morpher-item] {
+    grid-column: auto !important; grid-row: 1 !important;
+  }
+  [data-morpher-collection='grid'] [data-section-scroll-control] { display: none; }
+  [data-morpher-collection] .custom-card { width: 100% !important; max-width: 100% !important; }
+  [data-card-format='resume'] { min-height: 152px; gap: 16px; padding: 16px; border-radius: 12px; }
+  [data-resume-content] { align-self: stretch; }
+  [data-resume-primary-meta] { text-transform: none; letter-spacing: normal; font-weight: 500; }
+  [data-resume-progress] { gap: 8px; white-space: nowrap; font-weight: 500; font-variant-numeric: tabular-nums; }
+  [data-card-format='episode'] { border-radius: 12px; }
+  [data-episode-body] { min-height: 88px; }
+
+  /* A requested hero height is a minimum. Text can grow the stage instead
+     of scrolling inside it; artwork and inset overlays stay within its edges. */
+  [data-custom-spotlight][data-spotlight-height='true'] [data-spotlight-stage] {
+    height: auto !important; min-height: var(--spotlight-height) !important;
+    max-height: none !important; overflow: clip;
+  }
+  .balanced-spotlight > [data-spotlight-stage]:not(.classic-spotlight-mobile) {
+    gap: 32px; padding-block: 16px; align-items: center;
+  }
+  .balanced-spotlight > [data-spotlight-stage] > [data-spotlight-copy] {
+    display: flex; flex-direction: column; align-items: flex-start; gap: 16px; min-width: 0;
+  }
+  .balanced-spotlight > [data-spotlight-stage] > [data-spotlight-copy] > * { margin-block: 0; }
+  .balanced-spotlight [data-spotlight-title] { line-height: 1.15; font-weight: 500; overflow-wrap: anywhere; }
+  .balanced-spotlight [data-spotlight-description] { font-size: 14px; line-height: 22px; }
+  .balanced-spotlight [data-spotlight-actions] { padding-top: 0; flex-wrap: wrap; gap: 12px; }
+  .balanced-spotlight [data-spotlight-actions] > button { min-height: 48px; height: 48px; font-size: 14px; border-radius: 8px; }
+  .balanced-spotlight [data-spotlight-graphic] { height: var(--spotlight-height, 340px) !important; min-width: 0; }
+  .balanced-spotlight [data-spotlight-art-frame] { height: 100%; aspect-ratio: auto; border-radius: 12px; transform: none; }
+  .balanced-spotlight [data-spotlight-cover] {
+    right: 16px; bottom: 16px; width: clamp(100px, 22%, 144px);
+    border-width: 2px; border-radius: 8px; transform: none;
+  }
+  .balanced-spotlight [data-spotlight-caption] {
+    left: 16px; bottom: 16px; width: min(240px, calc(100% - 32px)); padding: 16px;
+    transform: none; border-radius: 8px;
+  }
+  [data-spotlight-backdrop] { height: 100%; }
+  .classic-spotlight-mobile [data-spotlight-description] { margin-bottom: 16px; }
+  @media (max-width: 767px) {
+    [data-home-section] { --morpher-resume-width: 280px; --morpher-episode-width: 240px; }
+    .morpher-shell [data-home-sections] { gap: 28px; }
+    .morpher-home-section .home-section-heading h2 { font-size: 20px; }
+  }
+}
+
+.morpher-lightbox { background: transparent; }
+.morpher-lightbox-backdrop { background: #000; backdrop-filter: none; }
+.morpher-lightbox-backdrop[data-state='open'] { animation: morpher-backdrop-in 250ms var(--morpher-ease, ease-out) both; }
+.morpher-lightbox-backdrop[data-state='closed'] { animation: morpher-backdrop-out 200ms var(--morpher-ease, ease-out) both; }
+.morpher-lightbox .morpher-lightbox-bar { padding: calc(8px + env(safe-area-inset-top, 0px)) calc(16px + env(safe-area-inset-right, 0px)) 8px 16px; }
+.desktop-app .morpher-lightbox .morpher-lightbox-bar { padding-top: 40px; }
+html.mac-app .morpher-lightbox .morpher-lightbox-bar, html.titlebar-hidden .morpher-lightbox .morpher-lightbox-bar { padding-top: calc(8px + env(safe-area-inset-top, 0px)); }
+.morpher-lightbox .morpher-lightbox-tools { padding: 4px; gap: 2px; border-radius: 8px; background: #313234; border: 1px solid #444; animation: morpher-dialog-in 150ms ease-out; }
+.morpher-lightbox .morpher-lightbox-tools button { background: transparent; border-radius: 6px; color: #b8bcc0; }
+.morpher-lightbox .morpher-lightbox-tools button:hover { background: #444; color: #f9f8f6; }
+.morpher-lightbox .morpher-lightbox-tools button:focus-visible { outline: 2px solid #8e7ce6; outline-offset: 1px; }
+.morpher-lightbox-stage { touch-action: none; overscroll-behavior: contain; padding: 8px 16px calc(16px + env(safe-area-inset-bottom, 0px)); min-height: 0; }
+.morpher-media-motion { display: flex; align-items: center; justify-content: center; width: 100%; height: 100%; min-height: 0; }
+.morpher-media-motion :is(img, video) { border-radius: 12px; }
+.morpher-media-status { display: flex; align-items: center; gap: 8px; color: #b8bcc0; font-size: 14px; }
+.morpher-media-status button { padding: 8px 12px; border: 1px solid #444; border-radius: 8px; }
+.morpher-attachment { transition: opacity 150ms ease-out, transform 100ms ease-in-out; }
+.morpher-attachment:active { transform: scale(.99); }
+
+@media (max-width: 767px) {
+  .morpher-header-inner { display: flex; justify-content: space-between; gap: 8px; min-height: 60px; padding: calc(4px + env(safe-area-inset-top, 0px)) 12px 4px; }
+  .morpher-brand-group { flex: 1; gap: 4px; }
+  .morpher-brand img { display: none; }
+  .morpher-brand span { font-size: 20px; }
+  .morpher-search-trigger { display: none; }
+  .morpher-mobile-search { display: inline-grid; }
+  .morpher-header-actions { gap: 0; }
+  .morpher-header-actions > .morpher-social-actions { display: none; }
+  .morpher-dock { display: grid; grid-template-columns: repeat(5, 1fr); position: fixed; bottom: calc(8px + env(safe-area-inset-bottom, 0px)); left: 12px; right: 12px; z-index: 44; min-height: 56px; padding: 4px 8px; border: 1px solid hsl(var(--border) / .6); border-radius: 28px; background: hsl(var(--card) / .97); }
+  .morpher-dock-button { display: grid; place-items: center; gap: 2px; min-width: 0; min-height: 44px; border-radius: 20px; color: hsl(var(--muted-foreground)); }
+  .morpher-dock-button svg { width: 20px; height: 20px; stroke-width: 1.5; }
+  .morpher-dock-button span { font-size: 10px; }
+  .morpher-dock-button[aria-current='page'] { background: hsl(var(--surface-hover)); color: hsl(var(--foreground)); }
+  .morpher-nav-row { min-height: 44px; }
+  .morpher-lightbox .morpher-lightbox-tools button { width: 40px; height: 44px; }
+  .morpher-lightbox .morpher-lightbox-bar { gap: 4px; padding-inline: 8px; }
+}
+
+@keyframes morpher-backdrop-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes morpher-backdrop-out { from { opacity: 1; } to { opacity: 0; } }
+@keyframes morpher-dialog-in { from { opacity: 0; scale: .96; } to { opacity: 1; scale: 1; } }
+@keyframes morpher-dialog-out { from { opacity: 1; scale: 1; } to { opacity: 0; scale: .96; } }
+@keyframes morpher-page-in { from { opacity: 0; translate: 0 8px; } to { opacity: 1; translate: 0 0; } }
+
+@media (prefers-reduced-motion: reduce) {
+  body[data-app-presentation='morpher'] :is(.ui-dialog, .ui-popup, .ui-sheet, .ui-backdrop, .t-tabs-pill, .morpher-icon-button, .morpher-search-trigger, .morpher-dock-button, .morpher-attachment),
+  .morpher-lightbox-backdrop, .morpher-lightbox-tools, .morpher-shell #main-content > :first-child { animation: none !important; transition: none !important; scale: 1 !important; translate: none !important; }
+  .morpher-icon-button:active, .morpher-search-trigger:active, .morpher-dock-button:active, .morpher-attachment:active { transform: none; }
+  .morpher-desktop-sidebar, body[data-app-presentation='morpher'] .morpher-shell { transition: none !important; }
+}
+html[data-reduced-motion='true'] :is(.morpher-lightbox-backdrop, .morpher-lightbox-tools, .morpher-icon-button, .morpher-search-trigger, .morpher-dock-button, .morpher-attachment),
+.reduce-motion :is(.morpher-lightbox-backdrop, .morpher-lightbox-tools, .morpher-icon-button, .morpher-search-trigger, .morpher-dock-button, .morpher-attachment),
+html[data-reduced-motion='true'] body[data-app-presentation='morpher'] :is(.ui-dialog, .ui-popup, .ui-sheet, .ui-backdrop, .t-tabs-pill),
+.reduce-motion[data-app-presentation='morpher'] :is(.ui-dialog, .ui-popup, .ui-sheet, .ui-backdrop, .t-tabs-pill),
+html[data-reduced-motion='true'] .morpher-shell #main-content > :first-child { animation: none !important; transition: none !important; scale: 1 !important; translate: none !important; }
+html[data-reduced-motion='true'] :is(.morpher-icon-button, .morpher-search-trigger, .morpher-dock-button, .morpher-attachment):active { transform: none; }
+html[data-reduced-motion='true'] .morpher-desktop-sidebar,
+html[data-reduced-motion='true'] body[data-app-presentation='morpher'] .morpher-shell { transition: none !important; }

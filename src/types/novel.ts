@@ -14,6 +14,7 @@ export interface NovelSearchItem {
   anilistId?: number;
   malId?: number;
   canonicalTitle: string;
+  synonyms?: string[];
   title?: {
     romaji?: string;
     english?: string;

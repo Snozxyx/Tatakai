@@ -8,6 +8,7 @@ import { BookOpen } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 import { TagGroupCloud } from '@/components/manga/TagGroupCloud';
 import { getMangaTagOptions } from '@/core/content/manga-tag-search';
+import { getContentModeCacheKey } from '@/lib/adultMode';
 import type { NovelSearchOptions } from '@/core/content/novel-client';
 import { useContentSafetySettings } from '@/hooks/user/useContentSafetySettings';
 
@@ -24,7 +25,7 @@ export function NovelSearchFilters({ value, onChange, genres }: {
   const { settings } = useContentSafetySettings();
   const source = value.tagSource || 'anilist';
   const { data: tags = [], isLoading, error, refetch } = useQuery({
-    queryKey: [source === 'anilist' ? 'anilist-media-tags' : 'mangabaka-tags'],
+    queryKey: [source === 'anilist' ? 'anilist-media-tags' : 'mangabaka-tags', getContentModeCacheKey()],
     queryFn: () => getMangaTagOptions(source),
     staleTime: 24 * 60 * 60 * 1000,
   });

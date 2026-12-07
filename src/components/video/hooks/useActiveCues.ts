@@ -22,11 +22,15 @@ export function useActiveCues(
   refreshKey: unknown,
   offset: number = 0,
 ): string[] {
-  const [lines, setLines] = useState<string[]>([]);
+  const [state, setState] = useState<{ key: unknown; lines: string[] }>({ key: refreshKey, lines: [] });
 
   useEffect(() => {
     const video = videoRef.current;
     if (!video) return;
+    const setLines = (update: (lines: string[]) => string[]) => setState(previous => {
+      const lines = update(previous.key === refreshKey ? previous.lines : []);
+      return previous.key === refreshKey && lines === previous.lines ? previous : { key: refreshKey, lines };
+    });
 
     let activeTrack: TextTrack | null = null;
     const cleanups: Array<() => void> = [];
@@ -40,6 +44,7 @@ export function useActiveCues(
     let lastNonEmptyAt = 0;
 
     const readCues = () => {
+      if (video.seeking) return;
       const track = activeTrack;
       if (!track) {
         setLines((prev) => {
@@ -130,6 +135,9 @@ export function useActiveCues(
     // non-zero offset, cuechange fires at the wrong (unshifted) time, so
     // timeupdate is the primary driver there.
     const onTimeUpdate = () => readCues();
+    const onSeeking = () => { lastNonEmptyAt = 0; setLines(() => []); };
+    video.addEventListener('seeking', onSeeking);
+    video.addEventListener('seeked', onTimeUpdate);
     video.addEventListener('timeupdate', onTimeUpdate);
     const poll = window.setInterval(readCues, 400);
 
@@ -139,9 +147,11 @@ export function useActiveCues(
       tracks.removeEventListener?.("addtrack", onChange);
       tracks.removeEventListener?.("removetrack", onChange);
       video.removeEventListener('timeupdate', onTimeUpdate);
+      video.removeEventListener('seeking', onSeeking);
+      video.removeEventListener('seeked', onTimeUpdate);
       window.clearInterval(poll);
     };
   }, [videoRef, refreshKey, offset]);
 
-  return lines;
+  return state.key === refreshKey ? state.lines : [];
 }

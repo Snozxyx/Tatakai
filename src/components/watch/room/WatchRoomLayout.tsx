@@ -1,7 +1,6 @@
 import uiI18n from '@/lib/uiI18n';
 import { useUiTranslation } from '@/hooks/ui/useUiTranslation';
 import { Background } from '@/components/layout/Background';
-import { Sidebar } from '@/components/layout/Sidebar';
 import { MobileNav } from '@/components/layout/MobileNav';
 import { GlassPanel } from '@/components/ui/GlassPanel';
 import { Button } from '@/components/ui/button';
@@ -24,7 +23,7 @@ import { PollComposerDialog } from './dialogs/PollComposerDialog';
 export function WatchRoomLayout() {
   useUiTranslation();
     const {
-        loadingRoom, room, navigate, isModerator, isHost, isAdmin, isDesktopApp,
+        loadingRoom, room, navigate, isModerator, isHost, isAdmin,
         prefersReducedMotion, showAnimeSearch, handleCloseAnimeSearch, handleAnimeSearchSelect,
     } = useWatchRoomContext();
 
@@ -77,7 +76,6 @@ export function WatchRoomLayout() {
     return (
         <div className="min-h-screen bg-black text-foreground overflow-y-auto font-sans animate-in fade-in duration-1000" style={isshoniAccentStyle}>
             <Background />
-            <Sidebar />
 
             {/* Poster color-bleed: Ambient wash keyed to the room's anime art */}
             {room.anime_poster && !prefersReducedMotion && (
@@ -93,7 +91,7 @@ export function WatchRoomLayout() {
                 </div>
             )}
 
-            <main className={`relative z-10 ${isDesktopApp ? 'pl-4' : 'pl-4 md:pl-28'} pr-4 md:pr-6 py-4 pb-24 md:py-6 min-h-screen flex flex-col`}>
+            <main className="relative z-10 pl-4 pr-4 md:pr-6 py-4 pb-24 md:py-6 min-h-screen flex flex-col">
                 
                 <WatchRoomTopBar />
                 {isHost && <WatchRoomTimerBar />}

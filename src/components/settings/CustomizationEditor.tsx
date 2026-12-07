@@ -5,6 +5,7 @@ import { Copy, Plus, RotateCcw, Save, Trash2, X, LayoutDashboard, Palette, Panel
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import { useTheme, resolveColors } from '@/hooks/ui/useTheme';
+import { resolveAppThemePresentation } from '@/lib/appThemePresentation';
 import { CustomizationScopeProvider, useCustomization } from '@/hooks/ui/useCustomization';
 import { getThemeCustomization, getTargetCustomization, type CardDesign, type CustomizationSettings, type CustomizationPatch, type LayoutTarget, type LogoChoice, type ThemeCustomization, type ThemeSelection } from '@/lib/customization';
 import { randomUUID } from '@/lib/uuid';
@@ -90,7 +91,13 @@ export function CustomizationEditor() {
   };
   const colors = useMemo(() => ({ ...resolveColors(editTheme, draft.customThemes), ...config.palette }), [editTheme, config.palette, draft.customThemes]);
   const previewStyle = Object.fromEntries(Object.entries(colors).filter(([, value]) => typeof value === 'string').map(([key, value]) => [`--${key.replace(/[A-Z]/g, char => '-' + char.toLowerCase())}`, value])) as CSSProperties;
+  const previewPresentation = target === 'tv' ? 'tatakai' : resolveAppThemePresentation(editTheme, draft.customThemes);
+  previewStyle.fontFamily = previewPresentation === 'cinema' ? "'Cinema Geist', system-ui, sans-serif" : previewPresentation === 'morpher' ? "'Morpher Geist', system-ui, sans-serif" : "'Space Grotesk', sans-serif";
   const selected = target === 'tv' ? draft.tvSelection || { mode: 'manual' as const, theme: 'cherry-blossom', lightTheme: 'light-minimal', darkTheme: 'cherry-blossom' } : selectedAppearance;
+  // The manual Theme tab has no separate edit-theme control. Match its selected palette.
+  useEffect(() => {
+    if (tab === 'theme' && selected.mode === 'manual') setEditTheme(selected.theme);
+  }, [tab, selected.mode, selected.theme]);
   const changeSelection = (patch: Partial<ThemeSelection>) => { const next = { ...selected, ...patch }; if (target === 'tv') setDraft(current => ({ ...current, tvSelection: next })); else setSelectedAppearance(next); };
   const createTheme = () => {
     if (!customThemeName.trim()) return;
@@ -146,7 +153,7 @@ export function CustomizationEditor() {
       <label className="customization-field"><span>{t('customization.mode')}</span><ThemedSelect value={selected.mode} onChange={event => changeSelection({ mode: event.target.value as ThemeSelection['mode'] })}><option value="manual">{t('customization.manual')}</option><option value="system">{t('customization.system')}</option></ThemedSelect></label>
       <div className="mt-6 sm:mt-8">
       {selected.mode === 'system' ? <div className="customization-control-grid">{(['light', 'dark'] as const).map(mode => <label key={mode} className="customization-field"><span>{t(`customization.${mode}Palette`)}</span><ThemedSelect value={selected[mode === 'light' ? 'lightTheme' : 'darkTheme'] || (mode === 'light' ? 'light-minimal' : 'cherry-blossom')} onChange={event => changeSelection({ [mode === 'light' ? 'lightTheme' : 'darkTheme']: event.target.value })}>{availableThemes.filter(id => mode === 'light' ? !!resolveColors(id, draft.customThemes).isLight : !resolveColors(id, draft.customThemes).isLight).map(id => <option key={id} value={id}>{availableInfo[id]?.name || id}</option>)}</ThemedSelect></label>)}</div>
-        : <ThemeSelector selectedTheme={selected.theme} customThemes={draft.customThemes} draftOverrides={draft.themes} onSelectTheme={id => { changeSelection({ theme: id }); setEditTheme(id); }} />}
+        : <ThemeSelector target={target} selectedTheme={selected.theme} customThemes={draft.customThemes} draftOverrides={draft.themes} onSelectTheme={id => { changeSelection({ theme: id }); setEditTheme(id); }} />}
       </div>
       {draft.customThemes?.[editTheme] && <div className="customization-editor-actions"><label className="customization-field flex-1"><span>{t('customization.themeName')}</span><input maxLength={80} value={draft.customThemes[editTheme]!.name} onChange={event => setDraft(current => ({ ...current, customThemes: { ...current.customThemes, [editTheme]: { ...current.customThemes![editTheme]!, name: event.target.value } } }))} /></label><Button size="sm" variant="ghost" onClick={deleteTheme}><Trash2 className="size-4" />{t('customization.deleteTheme')}</Button></div>}
     </SettingsSection>}
@@ -171,7 +178,7 @@ export function CustomizationEditor() {
           {design && <><CardDesignEditor design={design} onChange={updateDesign} /><Button size="sm" variant="ghost" className="mt-3" onClick={() => updateDesign({ id: design.id, name: design.name, base: design.base })}>{t('customization.resetDesign')}</Button></>}
         </SettingsSection><details className="customization-advanced"><summary>{t('customization.originalStyles')}</summary><MediaCardStyleSelector /></details></>}
       </div>
-      <div className="customization-preview-column"><div className="customization-preview" style={previewStyle} data-preview-target={target}>
+      <div className="customization-preview-column"><div className="customization-preview" style={previewStyle} data-preview-target={target} data-app-presentation={previewPresentation}>
         <AppearanceBackground background={config.background} className="customization-preview-background" />
         <div className="relative z-10"><div className="mb-6 flex items-center gap-3"><BrandLogo theme={editTheme} choice={config.logo || 'auto'} customThemes={draft.customThemes} className="size-10" /><div><strong>Tatakai</strong><p className="text-xs text-muted-foreground">{t('customization.livePreview')}</p></div></div>
           <CustomizationScopeProvider themeId={editTheme} target={target}><CardDesignPreviewProvider design={design || (targetConfig.activeDesign ? targetConfig.designs?.[targetConfig.activeDesign] : null)}><div className="mx-auto max-w-[280px]">

@@ -32,6 +32,7 @@ export interface QuickPeekMedia {
   chapters?: number;
   /** Where "Watch/Read now" and "View" navigate. Defaults to the info page. */
   routeTo: string;
+  onRemoveHistory?: () => Promise<boolean>;
 }
 
 let current: QuickPeekMedia | null = null;

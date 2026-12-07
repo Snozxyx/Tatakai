@@ -8,6 +8,7 @@ import type { CommentAttachment } from '@/lib/commentMedia';
 import { useGifBookmarks, useToggleGifBookmark } from '@/hooks/community/useGifBookmarks';
 import { useLightbox } from '@/components/media/ImageLightbox';
 import type { GiphyGif } from '@/lib/giphy';
+import { MediaThumbnail } from '@/components/media/MediaThumbnail';
 
 /** Map a stored comment attachment onto the GiphyGif shape the bookmark hook expects. */
 function toGiphy(a: CommentAttachment): GiphyGif {
@@ -62,7 +63,7 @@ export function CommentAttachments({
   if (!attachments || attachments.length === 0) return null;
 
   const single = attachments.length === 1;
-  const lightboxImages = attachments.map((a) => ({ url: a.url, alt: a.title ?? undefined }));
+  const lightboxImages = attachments.map((a) => ({ url: a.url, alt: a.title ?? undefined, kind: a.type, poster: a.preview, width: a.width, height: a.height }));
 
   return (
     <div
@@ -79,9 +80,9 @@ export function CommentAttachments({
             key={`${a.url}-${i}`}
             role="button"
             tabIndex={0}
-            onClick={() => open(lightboxImages, i)}
+            onClick={event => open(lightboxImages, i, { trigger: event.currentTarget })}
             onKeyDown={(e) => {
-              if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(lightboxImages, i); }
+              if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(lightboxImages, i, { trigger: e.currentTarget }); }
             }}
             className={cn(
               'group relative block cursor-zoom-in overflow-hidden rounded-lg border border-border/30 bg-muted/30 text-left',
@@ -91,10 +92,11 @@ export function CommentAttachments({
             )}
             style={{ aspectRatio: String(aspectRatioFor(a)) }}
           >
-            <img
+            <MediaThumbnail
               src={a.url}
+              kind={a.type}
+              poster={a.preview}
               alt={a.title || (a.type === 'gif' ? uiI18n.t('app.gif_758f6c93') : t('comments.imageAlt'))}
-              loading="lazy"
               // object-contain preserves the whole image (no crop); the wrapper's
               // aspect-ratio (from stored width/height) gives it the right shape.
               className="h-full w-full object-contain transition-transform group-hover:scale-[1.02]"

@@ -1,6 +1,8 @@
 import { AdultInfiniteHome } from '@/components/content/AdultInfiniteHome';
 import { getAdultMode } from '@/lib/adultMode';
 import { FriendsActivity } from '@/components/home/FriendsActivity';
+import { LibraryComparisonWidget } from '@/components/home/LibraryComparisonWidget';
+import { WrappedHomeWidget } from '@/components/home/WrappedHomeWidget';
 import '@/components/layout/catalog-polish.css';
 import { HomeCustomization } from '@/components/customization/HomeCustomization';
 import uiI18n from '@/lib/uiI18n';
@@ -8,6 +10,7 @@ import { useUiTranslation } from '@/hooks/ui/useUiTranslation';
 import { useHomeData } from "@/hooks/api/useAnimeData";
 import { Background } from "@/components/layout/Background";
 import { Sidebar } from "@/components/layout/Sidebar";
+import { useAppThemePresentation } from '@/hooks/ui/useAppThemePresentation';
 import { MobileNav } from "@/components/layout/MobileNav";
 import { Header } from "@/components/layout/Header";
 import { useIsNativeApp, useIsDesktopApp } from "@/hooks/ui/useIsNativeApp";
@@ -42,7 +45,7 @@ import { Heart, RefreshCw } from "lucide-react";
 import { DiscordSection } from "@/components/home/DiscordSection";
 import { DownloadSection } from "@/components/home/DownloadSection";
 import { AppDownloadBanner } from "@/components/layout/AppDownloadBanner";
-import { startTransition, useEffect, useState, type ReactNode } from "react";
+import { lazy, startTransition, useEffect, useState, type ReactNode } from "react";
 import { BecauseYouWatched } from "@/components/anime/BecauseYouWatched";
 import { FollowedAnimeEpisodes } from "@/components/anime/FollowedAnimeEpisodes";
 import { FollowedMangaUpdates } from "@/components/manga/FollowedMangaUpdates";
@@ -63,13 +66,21 @@ const RevealSection = ({ children, delay }: { children: ReactNode; delay?: numbe
   </Reveal>
 );
 
-const Index = () => {
+const CinemaHomePage = lazy(() => import('@/themes/cinema/CinemaHomePage'));
+
+function Index() {
+  const presentation = useAppThemePresentation();
+  return presentation === 'cinema' ? <CinemaHomePage /> : <TatakaiHomePage />;
+}
+
+const TatakaiHomePage = () => {
   useUiTranslation();
   const { data, isLoading, error, refetch, isFetching } = useHomeData();
   const isNative = useIsNativeApp();
   const isDesktopApp = useIsDesktopApp(); // Only Electron/Tauri
   const isMobile = useIsMobile();
   const refreshed = useMobileAppearance();
+  const morpher = useAppThemePresentation() === 'morpher';
   const [activeSpotlight, setActiveSpotlight] = useState<SpotlightAnime | null>(null);
   const isMobileApp = Capacitor.isNativePlatform();
   const showInfiniteEarly = isMobile || isMobileApp;
@@ -78,7 +89,7 @@ const Index = () => {
   const showDeferredSections = deferredCount >= 11;
 
   // Show sidebar on desktop (web or app), but not on mobile (web or app)
-  const showSidebar = !isMobile;
+  const showSidebar = !morpher && !isMobile;
 
   useEffect(() => {
     setBrowsingRpc('Anime');
@@ -119,12 +130,12 @@ const Index = () => {
   return (
     <div className="catalog-page relative min-h-screen bg-background text-foreground overflow-x-clip">
       {refreshed && <MobileHomeBackdrop anime={data?.spotlightAnimes.find(anime => anime.id === activeSpotlight?.id) || data?.spotlightAnimes[0]} />}
-      {!isMobile && <Background quiet />}
+      {!morpher && !isMobile && <Background quiet />}
       {showSidebar && <Sidebar />}
 
       <main data-mobile-home data-spotlight-page className={cn(
         "app-page relative z-10 pr-6 py-6 max-w-[1600px] mx-auto pb-24 md:pb-6",
-        isDesktopApp ? "pl-24" : "pl-6 md:pl-32" // Desktop app sidebar is fixed w-20, so content needs larger offset
+        morpher ? "px-5" : isDesktopApp ? "pl-24" : "pl-6 md:pl-32" // Desktop app sidebar is fixed w-20, so content needs larger offset
       )}>
         <Header alignWithPage />
 
@@ -145,6 +156,7 @@ const Index = () => {
             <HomeCustomization pageId="anime-home" sections={[
               { id: 'spotlight', label: 'Spotlight', available: data.spotlightAnimes.length > 0, node: data.spotlightAnimes.length > 0 ? <HeroSection spotlight={data.spotlightAnimes[0]} spotlights={data.spotlightAnimes} onActiveSpotlightChange={setActiveSpotlight} /> : null },
               { id: 'continue-watching', label: 'Continue watching', collection: true, node: <ContinueWatching /> },
+              { id: 'wrapped-2026', label: 'Your Wrapped 2026', defaultBeforeFeed: true, preservePresentation: true, node: <WrappedHomeWidget /> },
               { id: 'local-continue', label: 'Local continue watching', collection: true, node: <LocalContinueWatching /> },
               { id: 'extension-home-top', label: 'Extension widgets', node: <ExtensionSlot slotId="home-top" /> },
               { id: 'extension-continue', label: 'Provider continue watching', collection: true, node: <ExtensionContinue kind="watch" /> },
@@ -152,6 +164,7 @@ const Index = () => {
               { id: 'last-read-manga', label: 'Continue manga', collection: true, node: <LastReadMangaSection /> },
               { id: 'last-read-novel', label: 'Continue novels', collection: true, node: <LastReadNovelSection /> },
               { id: 'friends-activity', label: 'Friends activity', node: <FriendsActivity /> },
+              { id: 'library-comparison', label: 'Friends’ Library Comparison', defaultBeforeFeed: true, preservePresentation: true, node: <LibraryComparisonWidget /> },
               { id: 'followed-anime', label: 'Followed anime updates', collection: true, node: <RevealSection><FollowedAnimeEpisodes /></RevealSection> },
               { id: 'followed-manga', label: 'Followed manga updates', collection: true, node: <RevealSection><FollowedMangaUpdates /></RevealSection> },
               { id: 'followed-novel', label: 'Followed novel updates', collection: true, node: <RevealSection><FollowedNovelUpdates /></RevealSection> },

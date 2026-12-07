@@ -84,7 +84,7 @@ export function safeTemplateLink(value: unknown): string {
 /** Full CSS runs only in the opaque iframe; imports, remote fonts and unsafe fetches are removed. */
 export function compileCustomThemeCss(input: string, reducedMotion = false) {
   const warnings = new Set<string>();
-  if (input.length > 20000) return { css: '', warnings: ['CSS must be 20,000 characters or fewer.'] };
+  if (input.length > 20000) return { css: '', warnings: ['CSS must be 20,000 characters or fewer.'], valid: false };
   try {
     const root = parse(rewriteProfileThemeCss(input));
     root.walkAtRules(rule => {
@@ -96,8 +96,8 @@ export function compileCustomThemeCss(input: string, reducedMotion = false) {
       for (const match of decl.value.matchAll(/url\(\s*(['"]?)(.*?)\1\s*\)/gi)) if (!safeTemplateImage(match[2].trim())) unsafe = true;
       if (unsafe || (reducedMotion && /^(animation|transition|scroll-behavior)/.test(prop))) { if (unsafe) warnings.add(`Unsafe ${decl.prop} value was removed.`); decl.remove(); }
     });
-    return { css: root.toString(), warnings: [...warnings] };
-  } catch { return { css: '', warnings: ['CSS could not be parsed. Check the braces and declarations.'] }; }
+    return { css: root.toString(), warnings: [...warnings], valid: true };
+  } catch { return { css: '', warnings: ['CSS could not be parsed. Check the braces and declarations.'], valid: false }; }
 }
 
 export function renderProfileTemplate(html: string, data: ProfileTemplateData, presence?: SocialPresence, followingCount = 0): { html: string; unknown: string[] } {

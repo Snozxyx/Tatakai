@@ -1,0 +1,11 @@
+div[data-foldable-watch="split"] {
+  display: grid;
+  grid-template-columns: var(--watch-first-pane) var(--watch-second-pane);
+  column-gap: var(--watch-hinge-gap);
+  align-items: start;
+}
+
+div[data-foldable-watch="split"] > * { min-width: 0; grid-column: 1; }
+div[data-foldable-watch="split"] > .foldable-watch-episodes { grid-column: 2; grid-row: 1; }
+div[data-foldable-watch="stacked"] { display: flex; flex-direction: column; }
+div[data-foldable-watch="stacked"] > * { min-width: 0; }

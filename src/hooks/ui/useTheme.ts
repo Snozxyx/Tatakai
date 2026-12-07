@@ -13,6 +13,8 @@ import {
 } from '@/lib/appSettingsPersistence';
 
 export type Theme =
+  | 'cinema'
+  | 'morpher'
   | 'midnight'
   | 'cherry-blossom'
   | 'neon-tokyo'
@@ -71,6 +73,30 @@ interface ThemeColors {
 }
 
 export const THEME_COLORS: Record<Theme, ThemeColors> = {
+  cinema: {
+    primary: '0 0% 98%', primaryForeground: '0 0% 5%',
+    secondary: '225 10% 13%', secondaryForeground: '0 0% 96%',
+    accent: '43 94% 68%', accentForeground: '0 0% 5%',
+    background: '0 0% 2%', foreground: '0 0% 97%',
+    card: '225 8% 10%', cardForeground: '0 0% 97%',
+    muted: '225 8% 14%', mutedForeground: '225 5% 70%',
+    border: '225 7% 23%', glass: '225 8% 10%',
+    glowPrimary: '0 0% 85%', glowSecondary: '225 8% 16%',
+    surface: '225 8% 8%', surfaceHover: '225 8% 18%',
+    sidebarBackground: '0 0% 4%', sidebarBorder: '225 7% 18%',
+  },
+  'morpher': {
+    primary: '250 68% 69%', primaryForeground: '220 5% 12%',
+    secondary: '220 3% 20%', secondaryForeground: '40 20% 97%',
+    accent: '250 68% 69%', accentForeground: '220 5% 12%',
+    background: '220 5% 12%', foreground: '40 20% 97%',
+    card: '0 0% 16%', cardForeground: '40 20% 97%',
+    muted: '220 3% 20%', mutedForeground: '210 4% 62%',
+    border: '220 3% 27%', glass: '0 0% 16%',
+    glowPrimary: '250 68% 69%', glowSecondary: '220 3% 20%',
+    surface: '0 0% 16%', surfaceHover: '220 3% 24%',
+    sidebarBackground: '220 5% 12%', sidebarBorder: '220 3% 27%',
+  },
   'midnight': {
     primary: '239 84% 67%',
     primaryForeground: '0 0% 100%',
@@ -623,6 +649,18 @@ export const THEME_COLORS: Record<Theme, ThemeColors> = {
 };
 
 export const THEME_INFO: Record<Theme, { name: string; gradient: string; description: string; icon: string; category: 'dark' | 'light' }> = {
+  cinema: {
+    name: 'Cinema',
+    get description() { return uiI18n.t('cinema.description'); },
+    gradient: 'linear-gradient(135deg, #050505, #27282d 65%, #f5d572)',
+    icon: '',
+    category: 'dark',
+  },
+  'morpher': {
+    name: 'Morpher', gradient: 'from-zinc-900 via-zinc-800 to-violet-400',
+    get description() { return uiI18n.t('morpher.description'); },
+    icon: '↔', category: 'dark',
+  },
   'midnight': {
     name: 'Midnight',
     gradient: 'from-indigo-600 via-purple-600 to-violet-700',

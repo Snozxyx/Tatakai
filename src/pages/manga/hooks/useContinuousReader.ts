@@ -5,7 +5,7 @@ import { fetchReaderChapter } from '@/lib/reader/fetchChapter';
 import type { MangaPage, MappedMangaChapter } from "@/types/manga";
 import {
   pickMangaChapterSource,
-  sortMangaChapterSources,
+  mangaChapterSourcesInLanguage,
 } from "@/lib/reader/mangaSourceSelection";
 
 /**
@@ -44,8 +44,9 @@ export function useContinuousReader(params: {
   entryIndex: number;
   preferProvider?: string;
   lockedProvider?: string;
+  language?: string;
 }) {
-  const { enabled, mangaId, chapters, entryIndex, preferProvider, lockedProvider } = params;
+  const { enabled, mangaId, chapters, entryIndex, preferProvider, lockedProvider, language } = params;
   const queryClient = useQueryClient();
 
   const [after, setAfter] = useState<ReaderSegment[]>([]);
@@ -76,15 +77,15 @@ export function useContinuousReader(params: {
     busyRef.current = new Set();
     doneRef.current = new Set(entryIndex >= 0 ? [entryIndex] : []);
     return () => { generationRef.current += 1; controller.abort(); };
-  }, [entryIndex, mangaId, enabled, lockedProvider, preferProvider]);
+  }, [entryIndex, mangaId, enabled, lockedProvider, preferProvider, language]);
 
   const loadChapter = useCallback(
     async (index: number): Promise<ReaderSegment | null> => {
       const chapter = chapters[index];
       if (!chapter) return null;
-      const source = pickMangaChapterSource(chapter.sources, lockedProvider || preferProvider, Boolean(lockedProvider));
+      const source = pickMangaChapterSource(chapter.sources, lockedProvider || preferProvider, Boolean(lockedProvider), language);
       if (!source) return null;
-      const alternatives = sortMangaChapterSources(chapter.sources).filter((s) => !lockedProvider || s.provider === lockedProvider);
+      const alternatives = mangaChapterSourcesInLanguage(chapter.sources, language, lockedProvider);
       const resp = await fetchReaderChapter(queryClient, mangaReadQuery(mangaId, source.chapterKey, {
         provider: source.provider,
         providerChapterId: source.providerChapterId,
@@ -116,7 +117,7 @@ export function useContinuousReader(params: {
           Boolean(resp?.data?.readMeta?.fallbackUsed) || servedProvider !== source.provider,
       };
     },
-    [chapters, mangaId, preferProvider, lockedProvider, queryClient],
+    [chapters, mangaId, preferProvider, lockedProvider, language, queryClient],
   );
 
   const appendNext = useCallback(async () => {
@@ -132,20 +133,20 @@ export function useContinuousReader(params: {
     try {
       const seg = await loadChapter(nextIdx);
       if (gen !== generationRef.current) return; // navigated mid-fetch: drop stale segment
-      if (!seg && lockedProvider) setBlockedIndex(nextIdx);
+      if (!seg && (lockedProvider || language)) setBlockedIndex(nextIdx);
       if (seg) {
         doneRef.current.add(nextIdx);
         setAfter((prev) => (prev.some((s) => s.index === nextIdx) ? prev : [...prev, seg]));
       }
     } catch {
-      if (gen === generationRef.current && lockedProvider) setBlockedIndex(nextIdx);
+      if (gen === generationRef.current && (lockedProvider || language)) setBlockedIndex(nextIdx);
     } finally {
       if (gen === generationRef.current) {
         busyRef.current.delete(nextIdx);
         setLoadingNext(false);
       }
     }
-  }, [enabled, after, entryIndex, chapters.length, loadChapter, blockedIndex, lockedProvider]);
+  }, [enabled, after, entryIndex, chapters.length, loadChapter, blockedIndex, lockedProvider, language]);
 
   const prependPrev = useCallback(async () => {
     if (!enabled) return;
@@ -159,20 +160,20 @@ export function useContinuousReader(params: {
     try {
       const seg = await loadChapter(prevIdx);
       if (gen !== generationRef.current) return; // navigated mid-fetch: drop stale segment
-      if (!seg && lockedProvider) setBlockedIndex(prevIdx);
+      if (!seg && (lockedProvider || language)) setBlockedIndex(prevIdx);
       if (seg) {
         doneRef.current.add(prevIdx);
         setBefore((prev) => (prev.some((s) => s.index === prevIdx) ? prev : [seg, ...prev]));
       }
     } catch {
-      if (gen === generationRef.current && lockedProvider) setBlockedIndex(prevIdx);
+      if (gen === generationRef.current && (lockedProvider || language)) setBlockedIndex(prevIdx);
     } finally {
       if (gen === generationRef.current) {
         busyRef.current.delete(prevIdx);
         setLoadingPrev(false);
       }
     }
-  }, [enabled, before, entryIndex, loadChapter, blockedIndex, lockedProvider]);
+  }, [enabled, before, entryIndex, loadChapter, blockedIndex, lockedProvider, language]);
 
   const lastLoadedIdx = after.length ? after[after.length - 1].index : entryIndex;
   const firstLoadedIdx = before.length ? before[0].index : entryIndex;

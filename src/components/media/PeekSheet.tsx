@@ -84,7 +84,8 @@ export function PeekSheet({ open, onClose, label, children, footer, showCloseBut
   return <DialogPrimitive.Root open={render} onOpenChange={value => { if (!value) closeRef.current(); }}>
     <DialogPrimitive.Portal>
       <div className="fixed inset-0 z-[80]" role="presentation">
-        <DialogPrimitive.Overlay data-leaving={leaving} className="peek-backdrop absolute inset-0 bg-black/60 backdrop-blur-[2px]" onClick={onClose} />
+        {/* Radix dismisses on a fresh outside press. A long-press release can land here as a click. */}
+        <DialogPrimitive.Overlay data-leaving={leaving} className="peek-backdrop absolute inset-0 bg-black/60 backdrop-blur-[2px]" />
         <div className="pointer-events-none absolute inset-0 flex items-end justify-center md:items-center md:px-6 md:py-6">
         <DialogPrimitive.Content asChild aria-describedby={undefined}
           onCloseAutoFocus={event => { event.preventDefault(); if (previousFocus.current?.isConnected) previousFocus.current.focus({ preventScroll: true }); }}>

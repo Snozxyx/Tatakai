@@ -4,7 +4,6 @@ import { useUiTranslation } from '@/hooks/ui/useUiTranslation';
 import { useState } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import { Background } from '@/components/layout/Background';
-import { Sidebar } from '@/components/layout/Sidebar';
 import { MobileNav } from '@/components/layout/MobileNav';
 import { GlassPanel } from '@/components/ui/GlassPanel';
 import { Button } from '@/components/ui/button';
@@ -32,7 +31,6 @@ import { ArrowLeft, Plus, User, Trash2, Edit, Share2, Heart, Eye, Globe, Lock, U
 import { toast } from 'sonner';
 import { formatDistanceToNow } from '@/lib/localeFormat';
 import { cn } from '@/lib/utils';
-import { useIsDesktopApp } from '@/hooks/ui/useIsNativeApp';
 
 // Helper function to resolve item type & link target reliably
 function getItemDetails(item: any) {
@@ -86,7 +84,6 @@ function getItemDetails(item: any) {
 export default function TierListPage() {
   useUiTranslation();
   const navigate = useNavigate();
-  const isDesktopApp = useIsDesktopApp();
   const { user } = useAuth();
   const [showEditor, setShowEditor] = useState(false);
   const [editingTierList, setEditingTierList] = useState<any>(null);
@@ -108,9 +105,8 @@ export default function TierListPage() {
     return (
       <div className="min-h-screen bg-background text-foreground overflow-x-hidden">
         <Background />
-        <Sidebar />
 
-        <main className={`relative z-10 ${isDesktopApp ? 'pl-6' : 'pl-6 md:pl-32'} pr-6 py-6 max-w-[1400px] mx-auto pb-24 md:pb-6`}>
+        <main className="relative z-10 pl-6 pr-6 py-6 max-w-[1400px] mx-auto pb-24 md:pb-6">
           <div className="flex items-center gap-4 mb-6">
             <Button
               variant="ghost"
@@ -144,9 +140,8 @@ export default function TierListPage() {
   return (
     <div className="min-h-screen bg-background text-foreground overflow-x-hidden">
       <Background />
-      <Sidebar />
 
-      <main className={`relative z-10 ${isDesktopApp ? 'pl-6' : 'pl-6 md:pl-32'} pr-6 py-6 max-w-[1400px] mx-auto pb-24 md:pb-6`}>
+      <main className="relative z-10 pl-6 pr-6 py-6 max-w-[1400px] mx-auto pb-24 md:pb-6">
         {/* Navigation Bar */}
         <div className="flex items-center gap-4 mb-6">
           <Button
@@ -255,7 +250,6 @@ export function TierListViewPage() {
   useUiTranslation();
   const { shareCode } = useParams<{ shareCode: string }>();
   const navigate = useNavigate();
-  const isDesktopApp = useIsDesktopApp();
   const { user } = useAuth();
   const { data: tierList, isLoading, error } = useTierListByShareCode(shareCode || '');
   const { data: tierListAccess } = useTierListAccess(tierList?.id);
@@ -404,9 +398,8 @@ export function TierListViewPage() {
   return (
     <div className="min-h-screen bg-background text-foreground overflow-x-hidden">
       <Background />
-      <Sidebar />
 
-      <main className={`relative z-10 ${isDesktopApp ? 'pl-6' : 'pl-6 md:pl-32'} pr-6 py-6 max-w-[1400px] mx-auto pb-24 md:pb-6`}>
+      <main className="relative z-10 pl-6 pr-6 py-6 max-w-[1400px] mx-auto pb-24 md:pb-6">
         {/* Navigation Bar */}
         <div className="flex items-center gap-4 mb-6">
           <Button

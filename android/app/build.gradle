@@ -41,8 +41,8 @@ android {
         applicationId = "app.tatakai.me"
         minSdk = rootProject.ext.minSdkVersion
         targetSdk = rootProject.ext.targetSdkVersion
-        versionCode = 6040699
-        versionName = "6.4.6"
+        versionCode = 6040799
+        versionName = "6.4.7"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -130,6 +130,7 @@ dependencies {
     // Media3 directly against the private loopback range server.
     def media3Version = '1.5.1'
     implementation "androidx.media3:media3-exoplayer:$media3Version"
+    implementation "androidx.media3:media3-effect:$media3Version"
     implementation "androidx.media3:media3-exoplayer-hls:$media3Version"
     implementation "androidx.media3:media3-exoplayer-dash:$media3Version"
     implementation "androidx.media3:media3-exoplayer-rtsp:$media3Version"

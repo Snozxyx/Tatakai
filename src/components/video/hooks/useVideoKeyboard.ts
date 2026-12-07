@@ -1,8 +1,9 @@
 import { isTV } from "@/core/tv/device";
-import { useEffect } from "react";
+import { useContext, useEffect } from "react";
 import { toast } from "sonner";
 import i18n from "@/lib/i18n";
 import { normalizeKeyToken, resolveAction } from "@/lib/video/keybindings";
+import { WatchRouteActiveContext } from "../PlaybackSurface";
 import type { UseVideoKeyboardParams } from "../VideoPlayer.types";
 
 export function useVideoKeyboard({
@@ -18,8 +19,9 @@ export function useVideoKeyboard({
   onPrevEpisode,
   onNextEpisode,
 }: UseVideoKeyboardParams) {
+  const watchRouteActive = useContext(WatchRouteActiveContext);
   useEffect(() => {
-    if (isMobile) return;
+    if (isMobile || watchRouteActive === false) return;
 
     const handleKeyDown = (e: KeyboardEvent) => {
       // The TV focus controller owns D-Pad and Select on visible controls.
@@ -103,5 +105,6 @@ export function useVideoKeyboard({
     timelineSeekingLocked,
     onPrevEpisode,
     onNextEpisode,
+    watchRouteActive,
   ]);
 }

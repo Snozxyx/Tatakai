@@ -8,6 +8,7 @@ import { tallyPoll, type PostPoll } from './usePostPolls';
 import { resolveBadges, type BadgeDef } from '@/lib/badges';
 import type { ReactionCounts } from './useReactions';
 import { nextFeedCursor, type FeedCursor } from '@/lib/communityFeedCursor';
+import type { RelatedTitle } from '@/lib/relatedTitle';
 import type { RawComment } from '@/hooks/user/useUserCommentsDetailed';
 import { deriveIsAdmin, deriveIsModerator } from '@/lib/roles';
 
@@ -55,10 +56,16 @@ export interface FeedOptions {
   postType?: FeedPostType;
   /** Free-text filter over post title/content (community search takeover). */
   search?: string;
+  /** Post-only sections on catalog detail pages. */
+  titlePosts?:
+    | { sort: 'related'; title: RelatedTitle }
+    | { sort: 'trending'; includeNsfw: boolean; enabled: boolean };
 }
 
 const PAGE_SIZE = 20;
+const RELATED_POSTS_PAGE_SIZE = 4;
 const PROFILE_COLS = 'user_id, display_name, avatar_url, username';
+const POST_COLUMNS = 'id, user_id, community_id, title, content, image_url, flair, metadata, anime_id, anime_name, anime_poster, playlist_id, tierlist_id, is_pinned, is_approved, is_deleted, is_spoiler, deleted_by_role, comments_count, created_at';
 
 /**
  * Unified, paginated community feed. Merges approved forum posts (with polls,
@@ -69,23 +76,35 @@ const PROFILE_COLS = 'user_id, display_name, avatar_url, username';
  */
 export function useFeed(tab: FeedTab, opts: FeedOptions = {}) {
   const { user } = useAuth();
-  const { tag, communityId, postType, search } = opts;
+  const { tag, communityId, postType, search, titlePosts } = opts;
+  const relatedTitle = titlePosts?.sort === 'related' ? titlePosts.title : undefined;
+  const trendingPosts = titlePosts?.sort === 'trending' ? titlePosts : undefined;
   const searchTerm = search?.trim().replace(/[,()%*\\]/g, ' ').trim() || '';
+  const pageSize = titlePosts ? RELATED_POSTS_PAGE_SIZE : PAGE_SIZE;
 
   return useInfiniteQuery({
-    queryKey: ['feed', tab, tag ?? null, communityId ?? null, postType ?? null, searchTerm || null, user?.id],
+    queryKey: titlePosts
+      ? ['feed', 'title-posts', relatedTitle ?? { includeNsfw: trendingPosts?.includeNsfw }, user?.id ?? 'guest']
+      : ['feed', tab, tag ?? null, communityId ?? null, postType ?? null, searchTerm || null, user?.id],
+    enabled: trendingPosts?.enabled ?? (!relatedTitle || relatedTitle.ids.length > 0 || relatedTitle.names.length > 0),
     initialPageParam: null as FeedCursor | null,
-    refetchOnWindowFocus: false,
+    refetchOnWindowFocus: !!titlePosts,
+    // Keep one extra row in the cache to detect the end before offering Load more.
+    select: relatedTitle
+      ? data => ({ ...data, pages: data.pages.map(page => page.slice(0, pageSize)) })
+      : undefined,
     getNextPageParam: (lastPage: FeedItem[]) => {
-      const posts = lastPage.filter((i) => i.kind === 'post');
+      if (trendingPosts) return undefined;
+      if (relatedTitle && lastPage.length <= pageSize) return undefined;
+      const posts = (relatedTitle ? lastPage.slice(0, pageSize) : lastPage).filter((i) => i.kind === 'post');
       const comments = lastPage.filter((i) => i.kind === 'comment');
       return nextFeedCursor(
         posts.map(i => ({ createdAt: i.post.created_at, id: i.post.id })),
         comments.map(i => ({ createdAt: i.comment.created_at, id: i.comment.id })),
-        PAGE_SIZE,
+        pageSize,
       );
     },
-    queryFn: async ({ pageParam }): Promise<FeedItem[]> => {
+    queryFn: async ({ pageParam, signal }): Promise<FeedItem[]> => {
       const db = supabase as any;
       const firstPage = pageParam === null;
 
@@ -113,19 +132,23 @@ export function useFeed(tab: FeedTab, opts: FeedOptions = {}) {
         if (postIds.length === 0) return [];
       }
 
-      // Explicit columns: `select('*')` hauls full content/metadata blobs per
-      // row. Every field below is read by PostCard or the mapping beneath
-      // (column existence verified against generated Supabase types +
-      // soft-delete migration; `deleted_by_role`/`is_deleted` come from the
-      // tombstones migration whose types are stale).
-      let postQuery = supabase
-        .from('forum_posts')
-        .select(
-          'id, user_id, community_id, title, content, image_url, flair, metadata, anime_id, anime_name, anime_poster, playlist_id, tierlist_id, is_pinned, is_approved, is_deleted, is_spoiler, deleted_by_role, comments_count, created_at',
-        )
-        .eq('is_approved', true)
+      const postSource = relatedTitle
+        ? supabase.rpc('related_title_posts', {
+            p_media_kind: relatedTitle.kind,
+            p_media_ids: relatedTitle.ids,
+            p_title_names: relatedTitle.names,
+            p_include_nsfw: relatedTitle.includeNsfw,
+          }).select(POST_COLUMNS)
+        : supabase.from('forum_posts').select(POST_COLUMNS);
+      let postQuery = postSource.eq('is_approved', true);
+      if (trendingPosts) {
+        postQuery = postQuery.eq('is_deleted', false).order('upvotes', { ascending: false, nullsFirst: false });
+        if (!trendingPosts.includeNsfw) postQuery = postQuery.or('is_nsfw.is.false,is_nsfw.is.null');
+      }
+      postQuery = postQuery
         .order('created_at', { ascending: false }).order('id', { ascending: false })
-        .limit(PAGE_SIZE);
+        .limit(relatedTitle ? pageSize + 1 : pageSize)
+        .abortSignal(signal);
 
       if (pageParam?.posts) {
         const { createdAt, id } = pageParam.posts;
@@ -143,7 +166,7 @@ export function useFeed(tab: FeedTab, opts: FeedOptions = {}) {
       else if (postType === 'tierlist') postQuery = postQuery.not('tierlist_id', 'is', null);
       else if (postType === 'watchroom') postQuery = postQuery.not('metadata->>watch_room_id', 'is', null);
 
-      const wantsComments = tab !== 'news' && !communityId && !tag && !postType && pageParam?.comments !== false;
+      const wantsComments = !titlePosts && tab !== 'news' && !communityId && !tag && !postType && pageParam?.comments !== false;
       const loadComments = async (): Promise<RawComment[]> => {
         if (!wantsComments) return [];
         let query = db.from('comments')
@@ -183,8 +206,8 @@ export function useFeed(tab: FeedTab, opts: FeedOptions = {}) {
       // rows on failure, exactly as the sequential version did.
       const communityIds = [...new Set(posts.map((p) => p.community_id).filter(Boolean))] as string[];
       const wantsRooms =
-        firstPage && tab !== 'news' && !tag && !communityId && !postType && !searchTerm;
-      const wantsInterests = tab === 'foryou' && !!user && ids.length > 0;
+        !titlePosts && firstPage && tab !== 'news' && !tag && !communityId && !postType && !searchTerm;
+      const wantsInterests = !titlePosts && tab === 'foryou' && !!user && ids.length > 0;
       const [
         communityRows,
         badgeBundle,
@@ -440,6 +463,8 @@ export function useFeed(tab: FeedTab, opts: FeedOptions = {}) {
         };
         return { kind: 'post', sortAt: new Date(p.created_at).getTime(), post };
       });
+
+      if (titlePosts) return feedPosts;
 
       // ---- For You personalization (guarded) ----
       // Boost each post by the viewer's interest in its hashtags, so the page

@@ -1,4 +1,5 @@
 import type { MappedMangaChapter } from "@/types/manga";
+import { mediaLanguageScore } from '@/lib/mediaLanguage';
 
 export function mangaChapterLanguagePreference(
   selected: string,
@@ -27,7 +28,7 @@ export function filterMangaChapters<T extends MappedMangaChapter>(
     return chapter.sources.some(
       (source) =>
         (provider === "auto" || source.provider === provider) &&
-        (language === "auto" || normalizeLanguage(source.language) === language)
+        (language === "auto" || normalizeLanguage(source.language) === language || mediaLanguageScore(source.language, language) > 0)
     );
   });
 }

@@ -15,6 +15,7 @@ import {
   getAdultMode,
   isAdultConfirmationPending,
   contentModePath,
+  sfwExitPath,
 } from "../src/lib/adultMode";
 afterEach(disableAdultMode);
 describe("session Adult Mode", () => {
@@ -39,6 +40,22 @@ describe("session Adult Mode", () => {
     expect(contentModePath("/adult/novel", "sfw")).toBe("/novel");
   });
 });
+test("Adult Mode only redirects to registered adult catalog routes", () => {
+  expect(contentModePath("/search/producer/Studio%20A?q=film#results", "adult")).toBe("/search/producer/Studio%20A?q=film#results");
+  expect(contentModePath("/novel/comingsoon", "adult")).toBe("/novel/comingsoon");
+  expect(contentModePath("/search/discovery?q=film#results", "adult")).toBe("/adult/search/discovery?q=film#results");
+  expect(contentModePath("/adult", "adult")).toBe("/adult/anime");
+});
+
+test("Adult Mode exit can reopen a SFW title and otherwise returns to its catalog", () => {
+  expect(sfwExitPath("/adult/anime/42#details", true)).toBe("/anime/42#details");
+  expect(sfwExitPath("/adult/watch/42%3Fep%3D3?t=20", true)).toBe("/watch/42%3Fep%3D3?t=20");
+  expect(sfwExitPath("/adult/manga/read/title?chapter=2")).toBe("/manga");
+  expect(sfwExitPath("/adult/anime/title?at=1")).toBe("/browse");
+  expect(sfwExitPath("/adult/novel/genre/fantasy?year=2026#results")).toBe("/novel/genre/fantasy?year=2026#results");
+  expect(sfwExitPath("/search/producer/studio")).toBe("/search/producer/studio");
+});
+
 describe("source-based categories", () => {
   test("explicit beats ecchi and mature ratings", () => {
     expect(

@@ -63,6 +63,7 @@ export function Seekbar({
   return (
     <div className="relative w-full group/seekbar select-none">
       <div
+        data-player-seek-track
         className="relative h-1.5 md:h-2 w-full bg-white/20 rounded-full cursor-pointer overflow-hidden transition-all duration-200 group-hover/seekbar:h-2 md:group-hover/seekbar:h-2.5"
         onClick={handleSeek}
         onMouseDown={(e) => e.stopPropagation()}

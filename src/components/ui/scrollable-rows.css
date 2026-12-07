@@ -1,0 +1,22 @@
+.scrollable-rows { position: relative; }
+
+.scrollable-rows-viewport {
+  position: relative;
+  overflow-y: auto;
+  overflow-x: hidden;
+  scrollbar-width: none;
+}
+
+.scrollable-rows-viewport::-webkit-scrollbar { display: none; }
+
+.scrollable-rows-preview {
+  position: absolute;
+  inset: auto 0 0;
+  block-size: var(--scrollable-rows-preview-height, 0px);
+  pointer-events: none;
+  background: linear-gradient(transparent, hsl(var(--background) / 0.65));
+  -webkit-backdrop-filter: blur(4px);
+  backdrop-filter: blur(4px);
+  -webkit-mask-image: linear-gradient(transparent, black);
+  mask-image: linear-gradient(transparent, black);
+}

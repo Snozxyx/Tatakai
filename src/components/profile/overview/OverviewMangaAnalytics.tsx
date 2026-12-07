@@ -170,7 +170,9 @@ export function OverviewMangaAnalytics({ mangaReadlist = [] }: OverviewMangaAnal
                   <Layers className="w-3.5 h-3.5" />
                 </div>
                 <div className="font-display text-lg font-black text-foreground tabular-nums">
-                  {analytics.chaptersRead > 0 ? analytics.chaptersRead : analytics.completed}
+                  {analytics.chaptersRead > 0
+                    ? analytics.chaptersRead.toLocaleString(uiI18n.language, { maximumFractionDigits: 0 })
+                    : analytics.completed}
                 </div>
                 <div className="text-[10px] text-muted-foreground/60 uppercase tracking-wide">
                   {analytics.chaptersRead > 0 ? uiI18n.t('app.chapters_034e2733') : uiI18n.t('app.completed_1798b3ba')}

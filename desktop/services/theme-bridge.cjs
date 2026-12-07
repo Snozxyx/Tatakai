@@ -6,7 +6,7 @@
  */
 
 const DEFAULT_THEME = 'cherry-blossom';
-const BUILTIN_THEMES = new Set(['midnight', 'cherry-blossom', 'neon-tokyo', 'aurora-borealis', 'deep-ocean', 'cyberpunk', 'zen-garden', 'light-minimal', 'light-sakura', 'brutalism-dark', 'obsidian', 'solar', 'caffeine', 'brutalism-plus', 'dark-matter', 'royal-gold', 'emerald-forest', 'blood-moon', 'frostbite', 'synthwave', 'vampire', 'matcha-light', 'ocean-breeze', 'brutalist-concrete', 'dark-lite', 'ultra-lite', 'lite', 'amoled']);
+const BUILTIN_THEMES = new Set(['cinema', 'morpher', 'midnight', 'cherry-blossom', 'neon-tokyo', 'aurora-borealis', 'deep-ocean', 'cyberpunk', 'zen-garden', 'light-minimal', 'light-sakura', 'brutalism-dark', 'obsidian', 'solar', 'caffeine', 'brutalism-plus', 'dark-matter', 'royal-gold', 'emerald-forest', 'blood-moon', 'frostbite', 'synthwave', 'vampire', 'matcha-light', 'ocean-breeze', 'brutalist-concrete', 'dark-lite', 'ultra-lite', 'lite', 'amoled']);
 function validTheme(id) { return typeof id === 'string' && (BUILTIN_THEMES.has(id) || /^[A-Za-z0-9][A-Za-z0-9._-]*:[A-Za-z0-9][A-Za-z0-9._/-]*$/.test(id)); }
 
 /** Fallback when no file — cherry-blossom from useTheme.ts */

@@ -35,7 +35,8 @@ export function matchEntityRoute(pathname) {
   // Catch-all @handle → profile (/@username).
   if (segs.length === 1) {
     const s = segs[0];
-    if (s.startsWith("@") && s.length > 1) return { type: "profile", id: s.slice(1) };
+    if (s.startsWith("@") && s.length > 1)
+      return { type: "profile", id: s.slice(1) };
     return null;
   }
 
@@ -46,11 +47,17 @@ export function matchEntityRoute(pathname) {
       case "anime":
         return { type: "anime", id: b };
       case "novel":
-        return MANGA_RESERVED.has(b.toLowerCase()) || b === "comingsoon" ? null : { type: "novel", id: b };
+        return MANGA_RESERVED.has(b.toLowerCase()) || b === "comingsoon"
+          ? null
+          : { type: "novel", id: b };
       case "manga":
-        return MANGA_RESERVED.has(b.toLowerCase()) ? null : { type: "manga", id: b };
+        return MANGA_RESERVED.has(b.toLowerCase())
+          ? null
+          : { type: "manga", id: b };
       case "tierlist":
         return { type: "tierlist", id: b };
+      case "wrapped":
+        return b.startsWith("@") ? { type: "wrapped", id: b.slice(1) } : null;
       case "p":
         return { type: "playlist", id: b };
       case "playlist":

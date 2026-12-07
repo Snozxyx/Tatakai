@@ -13,6 +13,8 @@ export function BrandLogo({ theme: override, choice, customThemes, alt = 'Tataka
   const { settings } = useCustomization();
   const selected = override ?? active ?? theme;
   const mode = useSyncExternalStore(subscribeAdultMode, getAdultMode, () => 'sfw' as const);
-  const variant = resolveLogoVariant(choice ?? getThemeCustomization(settings, selected).logo, selected, customThemes);
-  return <img {...props} alt={alt} src={mode === 'adult' ? adultBrandLogo(resolveLogoVariant('auto', selected, customThemes) === 'light') : brandLogoSource(variant)} data-brand-logo={variant} data-brand-mode={mode} />;
+  const logoChoice = choice ?? getThemeCustomization(settings, selected).logo;
+  const variant = resolveLogoVariant(logoChoice, selected, customThemes);
+  const automatic = !logoChoice || logoChoice === 'auto';
+  return <img {...props} alt={alt} src={mode === 'adult' && automatic ? adultBrandLogo(variant === 'light') : brandLogoSource(variant)} data-brand-logo={variant} data-brand-mode={mode} />;
 }

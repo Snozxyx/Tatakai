@@ -1,9 +1,13 @@
 import { useEffect, useState, type CSSProperties } from 'react';
-import { Check, Lock, ShieldCheck } from 'lucide-react';
+import { Check, Loader2, Lock, ShieldCheck } from 'lucide-react';
 import uiI18n from '@/lib/uiI18n';
+import { useAuth } from '@/contexts/AuthContext';
+import { useEquipBadge, useFeaturedBadge } from '@/hooks/community/useFeaturedBadge';
+import { useUiTranslation } from '@/hooks/ui/useUiTranslation';
 import { cn } from '@/lib/utils';
 import { RARITY_STYLES, currentTier, type BadgeDef, type BadgeMetricKey } from '@/lib/badges';
 import { Badge } from './badge';
+import { Button } from './button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from './dialog';
 import { Progress } from './progress';
 import './badge-widgets.css';
@@ -57,7 +61,24 @@ export function BadgeInfoCard({ badge, userStats, earned = true, featured = fals
   );
 }
 
-export function BadgeInfoDialog({ badge, onClose, style, ...info }: Omit<BadgeInfoProps, 'badge'> & { badge: BadgeDef | null; onClose(): void; style?: CSSProperties }) {
+function BadgeEquipAction({ badge, userId }: { badge: BadgeDef; userId: string }) {
+  useUiTranslation();
+  const { user } = useAuth();
+  const selection = useFeaturedBadge(userId);
+  const equip = useEquipBadge();
+  if (user?.id !== userId) return null;
+  const equipped = selection.data === badge.key;
+  return <div className="sticky bottom-0 border-t border-border bg-popover p-4">
+    <p className="mb-3 text-xs leading-relaxed text-muted-foreground">{uiI18n.t('badgeUi.equipHint')}</p>
+    <Button type="button" className="w-full" aria-busy={equip.isPending} disabled={equipped || selection.isPending || equip.isPending} onClick={() => equip.mutate(badge.key)}>
+      {equip.isPending ? <Loader2 aria-hidden="true" className="size-4 animate-spin" /> : equipped ? <Check aria-hidden="true" className="size-4" /> : <ShieldCheck aria-hidden="true" className="size-4" />}
+      <span aria-live="polite">{uiI18n.t(equip.isPending ? 'badgeUi.equipping' : equipped ? 'badgeUi.equipped' : 'badgeReward.equip')}</span>
+    </Button>
+    {equip.isError && <p role="alert" className="mt-3 text-xs text-destructive">{uiI18n.t('badgeReward.failed')}</p>}
+  </div>;
+}
+
+export function BadgeInfoDialog({ badge, onClose, style, userId, ...info }: Omit<BadgeInfoProps, 'badge'> & { badge: BadgeDef | null; onClose(): void; style?: CSSProperties; userId?: string }) {
   const [shown, setShown] = useState<BadgeDef | null>(badge);
   useEffect(() => { if (badge) setShown(badge); }, [badge]);
   const visible = badge ?? shown;
@@ -87,6 +108,7 @@ export function BadgeInfoDialog({ badge, onClose, style, ...info }: Omit<BadgeIn
           </div>;
         })}</div>
       </section>}
+      {userId && info.earned !== false && <BadgeEquipAction key={visible.key} badge={visible} userId={userId} />}
     </DialogContent>}
   </Dialog>;
 }

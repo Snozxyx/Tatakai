@@ -276,7 +276,7 @@ export default function KomorebiProfile({ data, onBack, configuration }: ThemeRe
           <span lang="ja">木漏れ日</span>
           <span>Stories, collected in the sunlight.</span>
           <div>
-            <ProfileBadges badges={data.badges} size={26} grid={false} interactive={true} className="contents" />
+            <ProfileBadges badges={data.badges} userId={data.owner.user_id} size={26} grid={false} interactive={true} className="contents" />
           </div>
         </footer>
         {!!data.links.length && (

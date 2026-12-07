@@ -1,7 +1,7 @@
 import uiI18n from '@/lib/uiI18n';
 import { useUiTranslation } from '@/hooks/ui/useUiTranslation';
-import { useMemo } from 'react';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useEffect, useMemo } from 'react';
+import { useQuery, useMutation, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
 import { toast } from 'sonner';
@@ -12,6 +12,16 @@ import type { Playlist, PlaylistItem } from './usePlaylist';
 // ---------------------------------------------------------------------------
 // Likes
 // ---------------------------------------------------------------------------
+
+function refreshPlaylistStats(queryClient: QueryClient, playlistId: string) {
+  return Promise.all([
+    queryClient.invalidateQueries({ queryKey: ['playlist', playlistId] }),
+    queryClient.invalidateQueries({ queryKey: ['playlists'] }),
+    queryClient.invalidateQueries({ queryKey: ['user-playlists'] }),
+    queryClient.invalidateQueries({ queryKey: ['public_playlists'] }),
+    queryClient.invalidateQueries({ queryKey: ['saved-playlists'] }),
+  ]);
+}
 
 // Whether the current user has liked a given playlist (drives the filled heart).
 export function usePlaylistLikeState(playlistId: string | undefined) {
@@ -58,16 +68,45 @@ export function useTogglePlaylistLike() {
       if (error) throw error;
       return true;
     },
-    onSuccess: (_res, { playlistId }) => {
-      queryClient.invalidateQueries({ queryKey: ['playlist-like', playlistId] });
-      queryClient.invalidateQueries({ queryKey: ['playlist', playlistId] });
-      queryClient.invalidateQueries({ queryKey: ['playlists'] });
-      queryClient.invalidateQueries({ queryKey: ['user-playlists'] });
+    onSuccess: async (liked, { playlistId }) => {
+      if (user) queryClient.setQueryData(['playlist-like', playlistId, user.id], liked);
+      await refreshPlaylistStats(queryClient, playlistId);
     },
     onError: (err: unknown) => {
       toast.error(err instanceof Error ? err.message : uiI18n.t('app.could_not_update_like_19e72141'));
     },
   });
+}
+
+const recordedPlaylistViews = new Set<string>();
+
+/** Record opens of the playlist itself, with a shared session key for both routes. */
+export function useRecordPlaylistView(playlistId: string | undefined) {
+  const queryClient = useQueryClient();
+  useEffect(() => {
+    if (!playlistId || recordedPlaylistViews.has(playlistId)) return;
+    const key = 'tatakai-playlist-view:' + playlistId;
+    try {
+      if (sessionStorage.getItem(key)) return;
+    } catch {
+      // Native shells may disable session storage. The in-memory guard still applies.
+    }
+
+    recordedPlaylistViews.add(playlistId);
+    void (async () => {
+      const { data: count, error } = await supabase.rpc('record_playlist_view', { p_playlist_id: playlistId });
+      if (error || count === null) {
+        recordedPlaylistViews.delete(playlistId);
+        return;
+      }
+      try {
+        sessionStorage.setItem(key, 'viewed');
+      } catch {
+        // Keep the in-memory guard for this page.
+      }
+      await refreshPlaylistStats(queryClient, playlistId);
+    })().catch(() => recordedPlaylistViews.delete(playlistId));
+  }, [playlistId, queryClient]);
 }
 
 // ---------------------------------------------------------------------------

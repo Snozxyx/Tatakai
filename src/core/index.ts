@@ -37,6 +37,7 @@ export type {
 export {
   mediaToAnimeCard,
   toAnimeCard,
+  toAnimeSearchCard,
   toSpotlightAnime,
   toTopAnime,
   toTrendingAnime,

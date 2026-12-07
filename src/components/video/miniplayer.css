@@ -1,0 +1,121 @@
+[data-watch-route-retained] {
+  position: absolute;
+  inset: 0 0 auto;
+  height: 0;
+  overflow: clip;
+  visibility: hidden;
+}
+
+.tatakai-miniplayer {
+  --miniplayer-inset: 8px;
+  --miniplayer-button-size: 44px;
+  --miniplayer-ease: var(--ease-smooth-out, cubic-bezier(0.22, 1, 0.36, 1));
+  position: fixed;
+  z-index: 86;
+  top: auto;
+  right: max(12px, env(safe-area-inset-right));
+  bottom: max(74px, env(safe-area-inset-bottom));
+  left: auto;
+  width: min(390px, calc(100vw - 24px));
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  visibility: visible;
+  border: 0;
+  border-radius: 16px;
+  background: #000;
+  color: #f5f2f3;
+  box-shadow: 0 0 0 1px rgb(255 255 255 / 10%), 0 12px 32px rgb(0 0 0 / 40%);
+  /* Opening motion from the Transitions.dev panel reveal recipe. */
+  animation: tatakai-miniplayer-enter var(--duration-fast, 250ms) var(--miniplayer-ease);
+}
+
+@keyframes tatakai-miniplayer-enter {
+  from {
+    opacity: 0;
+    transform: translateY(var(--distance-base, 8px));
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.tatakai-miniplayer > [data-playback-stage] {
+  isolation: isolate;
+}
+
+.tatakai-miniplayer-actions {
+  position: absolute;
+  z-index: 60;
+  top: var(--miniplayer-inset);
+  right: var(--miniplayer-inset);
+  display: flex;
+  border: 1px solid rgb(255 255 255 / 12%);
+  border-radius: 12px;
+  background: rgb(27 23 25 / 94%);
+}
+
+.tatakai-miniplayer-actions button {
+  display: grid;
+  width: var(--miniplayer-button-size);
+  height: var(--miniplayer-button-size);
+  place-items: center;
+  border-radius: 10px;
+  cursor: pointer;
+  transition: background-color var(--duration-quick, 150ms) var(--miniplayer-ease);
+}
+
+.tatakai-miniplayer-actions button:first-child {
+  border-start-end-radius: 0;
+  border-end-end-radius: 0;
+}
+
+.tatakai-miniplayer-actions button + button {
+  border-inline-start: 1px solid rgb(255 255 255 / 10%);
+  border-start-start-radius: 0;
+  border-end-start-radius: 0;
+}
+
+.tatakai-miniplayer-actions button svg {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+@media (hover: hover) {
+  .tatakai-miniplayer-actions button:hover {
+    background: rgb(255 255 255 / 10%);
+  }
+}
+
+.tatakai-miniplayer-actions button:active {
+  background: rgb(255 255 255 / 18%);
+}
+
+.tatakai-miniplayer-actions button:focus-visible {
+  outline: 2px solid hsl(var(--ring, 340 82% 65%));
+  outline-offset: -3px;
+}
+
+.tatakai-miniplayer .mobile-player-top {
+  padding-right: calc(2 * (var(--miniplayer-button-size) + var(--miniplayer-inset)) + 2px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tatakai-miniplayer,
+  .tatakai-miniplayer-actions button {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+html[data-reduced-motion="true"] :is(.tatakai-miniplayer, .tatakai-miniplayer-actions button),
+.reduce-motion :is(.tatakai-miniplayer, .tatakai-miniplayer-actions button) {
+  animation: none !important;
+  transition: none !important;
+}

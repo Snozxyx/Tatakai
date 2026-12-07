@@ -3,6 +3,7 @@ import { disconnectMal, exchangeMalCode, getMalAuthUrl } from '@/lib/mal';
 import { ANILIST_GRAPHQL_ENDPOINT, resolveApiV3Base } from '@/lib/api/backendOrigin';
 import { currentPublicAniListApp } from '@/lib/anilistApp';
 import { getWebAnilistRedirectUri, isNativeOAuthApp } from '@/lib/desktopOAuth';
+import { isIncognitoEnabled, requireTrackerAccess } from '@/lib/incognito';
 
 export const ALL_GENRES = [
   "Action", "Adventure", "Comedy", "Drama", "Ecchi", "Fantasy", "Horror", "Mahou Shoujo", 
@@ -60,6 +61,7 @@ export async function updateMALAnimeStatus(
   status: 'watching' | 'completed' | 'on_hold' | 'dropped' | 'plan_to_watch',
   episodesWatched?: number
 ): Promise<boolean> {
+  if (isIncognitoEnabled()) return false;
   const body = new URLSearchParams({ status });
   if (episodesWatched !== undefined) {
     body.append('num_watched_episodes', episodesWatched.toString());
@@ -126,6 +128,7 @@ export function readAniListOAuthState(): string | null {
 // When no state is passed, a random one is minted and stored — the callback
 // page verifies it (AUTH-1).
 export function getAniListAuthUrl(redirectUri?: string, state?: string): string {
+  requireTrackerAccess();
   const defaultRedirect = getWebAnilistRedirectUri();
   const effectiveRedirect = String(redirectUri || defaultRedirect).split(',')[0]?.trim() || defaultRedirect;
   const app = currentPublicAniListApp(isNativeOAuthApp(), typeof window === 'undefined' ? undefined : window.location.origin, effectiveRedirect);
@@ -154,6 +157,7 @@ export function getAniListAuthUrl(redirectUri?: string, state?: string): string 
 
 // Exchange code for tokens via Hono API
 export async function exchangeAniListCode(code: string, userId: string): Promise<boolean> {
+  requireTrackerAccess();
   await supabase.auth.refreshSession().catch(() => { });
   const { data: { session } } = await supabase.auth.getSession();
 
@@ -167,6 +171,7 @@ export async function exchangeAniListCode(code: string, userId: string): Promise
     clientId = localStorage.getItem(ANILIST_CLIENT_STORAGE_KEY) || undefined;
   } catch { /* ignore */ }
 
+  requireTrackerAccess();
   const res = await fetch(`${resolveApiV3Base()}/sync/exchange`, {
     method: 'POST',
     headers: {
@@ -479,7 +484,9 @@ export async function updateAniListAnimeStatus(
   status: 'CURRENT' | 'COMPLETED' | 'PAUSED' | 'DROPPED' | 'PLANNING' | string,
   progress?: number
 ): Promise<boolean> {
+  if (isIncognitoEnabled()) return false;
   const { data: { session } } = await supabase.auth.getSession();
+  if (isIncognitoEnabled()) return false;
   const bearer = session?.access_token;
   if (!bearer) throw new Error('Not authenticated');
 
@@ -519,7 +526,9 @@ export async function updateAniListMangaStatus(
   status: 'CURRENT' | 'COMPLETED' | 'PAUSED' | 'DROPPED' | 'PLANNING' | string,
   progress?: number
 ): Promise<boolean> {
+  if (isIncognitoEnabled()) return false;
   const { data: { session } } = await supabase.auth.getSession();
+  if (isIncognitoEnabled()) return false;
   const bearer = session?.access_token;
   if (!bearer) throw new Error('Not authenticated');
 

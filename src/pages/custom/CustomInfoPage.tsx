@@ -1,5 +1,8 @@
+import { PageLoader } from '@/components/layout/PageLoader';
 import uiI18n from "@/lib/uiI18n";
 import { useUiTranslation } from "@/hooks/ui/useUiTranslation";
+import { useRecordTitleVisit } from '@/hooks/user/useRecentTitleVisits';
+import { isExplicitExtensionContent } from '@/lib/contentSafety';
 /**
  * Custom-source info page (`/x/:namespace/:sourceId/info/:id`).
  *
@@ -19,7 +22,6 @@ import {
   Film,
   Check,
   Download,
-  Loader2,
   Play,
   RefreshCw,
 } from "lucide-react";
@@ -107,6 +109,12 @@ export default function CustomInfoPage() {
     [busyEntry, setBusyEntry] = useState<string>();
   const { enqueueChapter, isEnabled: downloadsEnabled } = useMangaDownload();
   const catalog = useCustomCatalog(source, id, info);
+  useRecordTitleVisit(
+    !isError && !isLoading ? info?.title : undefined,
+    info?.image || undefined,
+    isExplicitExtensionContent(source) || isExplicitExtensionContent(info) ||
+      isExplicitExtensionContent(info?.meta) || isExplicitExtensionContent(catalog.link?.media),
+  );
   const [catalogUnavailable, setCatalogUnavailable] = useState("");
   const titleKey = JSON.stringify([namespace, sourceId, id]);
   const useCatalogLayout = !!catalog.link && catalogUnavailable !== titleKey;
@@ -443,11 +451,7 @@ export default function CustomInfoPage() {
         : MangaInfo;
     return (
       <Suspense
-        fallback={
-          <div role="status" className="p-8 text-muted-foreground">
-            Loading title details…
-          </div>
-        }
+        fallback={<PageLoader />}
       >
         <DetailPage
           catalogId={String(
@@ -504,9 +508,7 @@ export default function CustomInfoPage() {
           </button>
 
           {isLoading ? (
-            <div className="flex items-center justify-center gap-2 py-24 text-muted-foreground">
-              <Loader2 className="h-5 w-5 animate-spin" /> {t("common.loading")}
-            </div>
+            <PageLoader compact />
           ) : !info || isError ? (
             <GlassPanel className="mx-auto max-w-xl border border-white/10 p-6">
               <h2 className="text-xl font-bold">

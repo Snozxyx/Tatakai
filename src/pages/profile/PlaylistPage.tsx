@@ -3,7 +3,6 @@ import uiI18n from '@/lib/uiI18n';
 import { useUiTranslation } from '@/hooks/ui/useUiTranslation';
 import { useEffect, useMemo, useState } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
-import { Sidebar } from '@/components/layout/Sidebar';
 import { MobileNav } from '@/components/layout/MobileNav';
 import { GlassPanel } from '@/components/ui/GlassPanel';
 import { Button } from '@/components/ui/button';
@@ -72,6 +71,7 @@ import { AddMediaToPlaylistDialog } from '@/components/playlist/AddMediaToPlayli
 import { Progress } from '@/components/ui/progress';
 import {
   usePlaylistLikeState,
+  useRecordPlaylistView,
   useTogglePlaylistLike,
   useIsPlaylistSaved,
   useToggleSavePlaylist,
@@ -267,10 +267,8 @@ export default function PlaylistsPage() {
     <div className="min-h-screen bg-background text-foreground relative">
       {/* Ambient Top Glow */}
       <div className="absolute top-0 left-0 w-full h-[500px] bg-gradient-to-b from-primary/5 via-primary/5 to-transparent pointer-events-none -z-10" />
-      
-      <Sidebar />
 
-      <main className="relative z-10 pl-0 md:pl-20 lg:pl-24 w-full pb-24">
+      <main className="relative z-10 pl-0 lg:pl-4 w-full pb-24">
         <div className="max-w-7xl mx-auto px-4 md:px-8 py-10">
           
           {/* Header */}
@@ -528,6 +526,7 @@ export function PlaylistViewPage() {
   const { user } = useAuth();
 
   const { data: playlist, isLoading: loadingPlaylist } = usePlaylist(playlistId);
+  useRecordPlaylistView(playlist?.id);
   const { data: items = [], isLoading: loadingItems } = usePlaylistItems(playlistId);
   const { data: canEdit = false } = useCanEditPlaylist(playlistId);
   const { data: collaborators = [] } = usePlaylistCollaborators(playlistId);
@@ -781,8 +780,7 @@ export function PlaylistViewPage() {
   if (!playlist) {
     return (
       <div className="min-h-screen bg-background text-foreground">
-        <Sidebar />
-        <main className="relative z-10 pl-0 md:pl-20 lg:pl-24 w-full flex items-center justify-center min-h-[80vh]">
+        <main className="relative z-10 pl-0 lg:pl-4 w-full flex items-center justify-center min-h-[80vh]">
           <GlassPanel className="max-w-md mx-auto p-10 text-center rounded-3xl">
             <Music2 className="w-16 h-16 mx-auto text-muted-foreground/50 mb-4" />
             <h1 className="text-2xl font-bold mb-2">{uiI18n.t('app.playlist_not_found_38ca712b')}</h1>
@@ -822,9 +820,7 @@ export function PlaylistViewPage() {
         </div>
       )}
 
-      <Sidebar />
-
-      <main className="relative z-10 pl-0 md:pl-20 lg:pl-24 w-full pb-32">
+      <main className="relative z-10 pl-0 lg:pl-4 w-full pb-32">
         <div className="max-w-7xl mx-auto px-4 md:px-8 py-10">
           
           <button

@@ -3,6 +3,7 @@ import { useEffect } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
 import type { ReadingMediaKind } from '@/lib/readingViewId';
+import { isIncognitoEnabled } from '@/lib/incognito';
 
 type Pending={id:string;resolve:(count:number)=>void;reject:(error:unknown)=>void};
 const queues=new Map<ReadingMediaKind,Pending[]>();
@@ -32,14 +33,14 @@ export function useReadingViewCount(kind:ReadingMediaKind,id?:string){
 export function useReadingViewTracker(kind:ReadingMediaKind,id?:string,ready=false){
   const cache=useQueryClient();
   useEffect(()=>{
-    if(!ready||!id)return;
+    if(!ready||!id||isIncognitoEnabled())return;
     let timer:ReturnType<typeof setTimeout>|undefined;
     let recorded=false;
     const update=()=>{
       clearTimeout(timer);
       if(document.visibilityState!=='visible'||recorded)return;
       timer=setTimeout(async()=>{
-        if(document.visibilityState!=='visible')return;
+        if(document.visibilityState!=='visible'||isIncognitoEnabled())return;
         recorded=true;
         try{
           let session=sessionStorage.getItem('tatakai-reading-session');

@@ -42,10 +42,13 @@ import type { CommentAttachment } from '@/lib/commentMedia';
 import type { CommentEmbed } from '@/lib/commentEmbeds';
 import type { CommentPollDraft } from '@/hooks/community/useComments';
 
-type CommentFilter = 'new' | 'global' | 'episodes';
+type CommentFilter = 'all' | 'global' | 'episodes';
+const TOP_COMMENT_PREVIEW_COUNT = 4;
 
 export interface CommentsProps {
   generalCommunity?: boolean;
+  /** Show a ranked preview when the thread is part of a detail page. */
+  topPreview?: boolean;
   quoteDraft?: import('@/lib/commentQuotes').CommentQuoteDraft;
   /** Which surface these comments belong to. */
   entityType: CommentEntityType;
@@ -97,7 +100,7 @@ function embedLabel(e: CommentEmbed): string {
  * when entityType === 'anime'; every other surface gets the same GIF / poll /
  * mention / embed feature set without them.
  */
-export function Comments({ entityType, entityId, episodeId, entityName, sourceKind, fallbackEpisodeId, quoteDraft, generalCommunity = false }: CommentsProps) {
+export function Comments({ entityType, entityId, episodeId, entityName, sourceKind, fallbackEpisodeId, quoteDraft, generalCommunity = false, topPreview = false }: CommentsProps) {
   useUiTranslation();
   const { user, profile, isAdmin, isModerator } = useAuth();
   const confirm = useConfirm();
@@ -125,8 +128,12 @@ export function Comments({ entityType, entityId, episodeId, entityName, sourceKi
   const [replyingId, setReplyingId] = useState<string | null>(null);
   const [revealedSpoilers, setRevealedSpoilers] = useState<Set<string>>(new Set());
   const [isExpanded, setIsExpanded] = useState(true);
-  // Anime-info page only: New (all, newest) / Global / per-episode.
-  const [filter, setFilter] = useState<CommentFilter>('new');
+  const [filter, setFilter] = useState<CommentFilter>('all');
+  const [visibleCommentCount, setVisibleCommentCount] = useState(TOP_COMMENT_PREVIEW_COUNT);
+
+  useEffect(() => {
+    setVisibleCommentCount(TOP_COMMENT_PREVIEW_COUNT);
+  }, [entityType, entityId, epId]);
 
   const { data: comments = [], isLoading } = useComments(entityType, entityId, epId);
   const [handoffUnavailable, setHandoffUnavailable] = useState(false);
@@ -189,6 +196,10 @@ export function Comments({ entityType, entityId, episodeId, entityName, sourceKi
         embeds: payload.embeds,
         poll: payload.poll,
       });
+      if (topPreview) {
+        if (filter === 'episodes') setFilter('all');
+        setVisibleCommentCount(Infinity);
+      }
     } catch {
       return false; // keep the composer's draft on failure
     }
@@ -257,8 +268,7 @@ export function Comments({ entityType, entityId, episodeId, entityName, sourceKi
   };
 
   // On the anime-info page (anime, no fixed episodeId) the list mixes global
-  // and per-episode comments, so offer a filter. Every other surface (and a
-  // single-episode view) shows the flat list. New = everything newest-first.
+  // and per-episode comments, so offer a filter. Other surfaces use the flat list.
   const filteredComments = (!isAnime || epId)
     ? comments
     : comments.filter((c) => {
@@ -268,10 +278,16 @@ export function Comments({ entityType, entityId, episodeId, entityName, sourceKi
       });
 
   const sortedComments = [...filteredComments].sort((a, b) => {
+    if (topPreview && Boolean(a.is_deleted) !== Boolean(b.is_deleted)) return a.is_deleted ? 1 : -1;
     if (a.is_pinned && !b.is_pinned) return -1;
     if (!a.is_pinned && b.is_pinned) return 1;
+    const likesDifference = topPreview ? (b.likes_count ?? 0) - (a.likes_count ?? 0) : 0;
+    if (likesDifference) return likesDifference;
     return new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
   });
+  const visibleComments = topPreview && !location.hash.startsWith('#comment-')
+    ? sortedComments.slice(0, visibleCommentCount)
+    : sortedComments;
 
   // Deep-link scroll: when the URL carries a `#comment-<uuid>` (a notification
   // link), scroll to that comment/reply and highlight it briefly. The anime page
@@ -435,13 +451,16 @@ export function Comments({ entityType, entityId, episodeId, entityName, sourceKi
             {isAnime && !epId && comments.length > 0 && (
               <SlidingTabList className="mb-4 flex items-center gap-1.5">
                 {([
-                  { key: 'new', get label() { return uiI18n.t('app.new_6403f2b7'); }, icon: Sparkles },
+                  { key: 'all', get label() { return uiI18n.t(topPreview ? 'detailRelated.topComments' : 'app.new_6403f2b7'); }, icon: Sparkles },
                   { key: 'global', get label() { return uiI18n.t('app.global_5f1184f7'); }, icon: Globe2 },
                   { key: 'episodes', get label() { return uiI18n.t('app.episodes_49d641ba'); }, icon: Film },
                 ] as const).map(({ key, label, icon: Icon }) => (
                   <button aria-pressed={filter === key}
                     key={key}
-                    onClick={() => setFilter(key)}
+                    onClick={() => {
+                      setFilter(key);
+                      setVisibleCommentCount(TOP_COMMENT_PREVIEW_COUNT);
+                    }}
                     className={cn(
                       'inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold transition-colors',
                       filter === key
@@ -474,7 +493,7 @@ export function Comments({ entityType, entityId, episodeId, entityName, sourceKi
               </div>
             ) : (
               <div className="space-y-3">
-                {sortedComments.map((comment, idx) => {
+                {visibleComments.map((comment, idx) => {
                   const isOwn = comment.user_id === user?.id;
                   const isSpoilerHidden = comment.is_spoiler && !revealedSpoilers.has(comment.id);
                   const isEditing = editingId === comment.id;
@@ -851,6 +870,13 @@ export function Comments({ entityType, entityId, episodeId, entityName, sourceKi
                     </motion.div>
                   );
                 })}
+                {visibleComments.length < sortedComments.length && (
+                  <div className="flex justify-center pt-2">
+                    <Button variant="outline" size="sm" onClick={() => setVisibleCommentCount(count => count + TOP_COMMENT_PREVIEW_COUNT)}>
+                      {uiI18n.t('app.show_more_25911d48')}
+                    </Button>
+                  </div>
+                )}
               </div>
             )}
           </motion.div>
@@ -869,11 +895,13 @@ export function EpisodeComments({
   episodeId,
   animeName,
   fallbackEpisodeId,
+  topPreview,
 }: {
   animeId: string;
   episodeId?: string;
   animeName?: string;
   fallbackEpisodeId?: string;
+  topPreview?: boolean;
 }) {
   useUiTranslation();
   return (
@@ -883,6 +911,7 @@ export function EpisodeComments({
       episodeId={episodeId}
       entityName={animeName}
       fallbackEpisodeId={fallbackEpisodeId}
+      topPreview={topPreview}
     />
   );
 }

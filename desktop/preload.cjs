@@ -28,6 +28,12 @@ if (sharedTexture?.setSharedTextureReceiver) sharedTexture.setSharedTextureRecei
 });
 
 contextBridge.exposeInMainWorld('electron', {
+    reservePlayerPiP: key => ipcRenderer.sendSync('player:reserve-pip', key),
+    onPlayerVisibility: callback => {
+        const handler = (_event, hidden) => callback(hidden);
+        ipcRenderer.on('player:visibility', handler);
+        return () => ipcRenderer.removeListener('player:visibility', handler);
+    },
     rtxVideo: {
         capability: () => sharedTexture?.setSharedTextureReceiver ? ipcRenderer.invoke('rtx-video:capability') : Promise.resolve({ available: false, reason: 'This desktop build cannot receive shared GPU textures.', maxOutputHeight: 1080 }),
         start: (config) => ipcRenderer.invoke('rtx-video:start', config),
@@ -488,6 +494,7 @@ contextBridge.exposeInMainWorld('tatakaiRuntime', {
 
     // Media Probe
     probeMedia: (url) => ipcRenderer.invoke('media:probe', url),
+    setDesktopWallpaper: (image) => ipcRenderer.invoke('wallpaper:set', image),
     extractSubtitle: (url, trackIndex, options) => ipcRenderer.invoke('media:extract-subtitle', url, trackIndex, options),
     extractAudioTrack: (url, trackIndex) => ipcRenderer.invoke('media:extract-audio-track', url, trackIndex),
     readLocalFile: (filePath, originalAss) => ipcRenderer.invoke('media:read-local-file', filePath, originalAss),

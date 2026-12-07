@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import DOMPurify from 'dompurify';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
@@ -28,7 +28,7 @@ function sanitizeThemeHtml(html: string) {
 }
 
 /** Only our nonce-authorized bridge runs. Author scripts and parent access stay blocked. */
-export function CustomProfileThemeFrame({ code, data, followingCount = 0, preview = false, onOriginal, onMessageOpened, onBack, compact = false }: { code: CustomProfileTheme; data: ProfileTemplateData; followingCount?: number; preview?: boolean; onOriginal?: () => void; onMessageOpened?: () => void; onBack?: () => void; compact?: boolean }) {
+export function CustomProfileThemeFrame({ code, data, followingCount = 0, preview = false, previewViewport, onOriginal, onMessageOpened, onBack, compact = false }: { code: CustomProfileTheme; data: ProfileTemplateData; followingCount?: number; preview?: boolean; previewViewport?: { width: number; height: number }; onOriginal?: () => void; onMessageOpened?: () => void; onBack?: () => void; compact?: boolean }) {
   const { user } = useAuth();
   const { openSettings } = useSettingsModal();
   const { openChat } = useChatDock();
@@ -36,23 +36,62 @@ export function CustomProfileThemeFrame({ code, data, followingCount = 0, previe
   const reducedMotion = useMotionPreference();
   const { data: presence } = useSocialPresence([data.owner.user_id]);
   const frame = useRef<HTMLIFrameElement>(null);
+  const viewport = useRef<HTMLDivElement>(null);
+  const [availableWidth, setAvailableWidth] = useState(0);
+  const scaledPreview = preview && !compact && !!previewViewport;
+  const scale = scaledPreview && availableWidth > 0 ? Math.min(1, availableWidth / previewViewport.width) : 1;
   const [nonce] = useState(randomUUID);
+  const [ready, setReady] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const [reload, setReload] = useState(0);
+  const bridgeReady = useRef(false);
+  const hasRendered = useRef(false);
+  const renderRevision = useRef(0);
+  const lastValidCss = useRef({ ownerId: data.owner.user_id, css: '' });
   const [hoveredBadge, setHoveredBadge] = useState<BadgeDef | null>(null);
   const [selectedBadge, setSelectedBadge] = useState<BadgeDef | null>(null);
   const [badgeSurface, setBadgeSurface] = useState<CSSProperties>();
   const badgeAnchor = useRef({ getBoundingClientRect: () => new DOMRect() });
   const [height, setHeight] = useState(() => typeof window === 'undefined' ? 800 : Math.max(500, window.innerHeight));
-  const doc = useMemo(() => {
+  useLayoutEffect(() => {
+    if (!scaledPreview || !viewport.current) return;
+    const element = viewport.current;
+    const measure = () => setAvailableWidth(element.clientWidth);
+    measure();
+    const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(measure) : undefined;
+    observer?.observe(element);
+    window.addEventListener('resize', measure);
+    return () => { observer?.disconnect(); window.removeEventListener('resize', measure); };
+  }, [scaledPreview]);
+  const compiled = useMemo(() => compileCustomThemeCss(renderProfileTemplateCss(code.css, data), reducedMotion), [code.css, data, reducedMotion]);
+  const css = compiled.valid ? compiled.css : preview && lastValidCss.current.ownerId === data.owner.user_id ? compileCustomThemeCss(lastValidCss.current.css, reducedMotion).css : '';
+  useEffect(() => { if (compiled.valid) lastValidCss.current = { ownerId: data.owner.user_id, css: renderProfileTemplateCss(code.css, data) }; }, [compiled, code.css, data]);
+  const html = useMemo(() => {
     const rendered = renderProfileTemplate(code.html, data, presence?.[0], followingCount);
-    const css = compileCustomThemeCss(renderProfileTemplateCss(code.css, data), reducedMotion).css.replace(/</g, '\\3c ');
+    return sanitizeThemeHtml(rendered.html);
+  }, [code.html, data, presence, followingCount]);
+  const latest = useRef({ html, css });
+  const renderContent = useCallback(() => {
+    frame.current?.contentWindow?.postMessage({ channel: 'tatakai-profile-theme', token: nonce, action: 'render', ...latest.current, revision: ++renderRevision.current }, '*');
+  }, [nonce]);
+  useLayoutEffect(() => { latest.current = { html, css }; if (bridgeReady.current) renderContent(); }, [html, css, renderContent]);
+  // Keep the sandbox document stable. Code and profile data update through its
+  // authenticated bridge, so typing does not reload the iframe or restart CSS.
+  const [doc] = useState(() => {
     const bridge = profileThemeBridge(nonce);
-    return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'nonce-${nonce}'; style-src 'unsafe-inline'; img-src https: ${window.location.origin}; base-uri 'none'; form-action 'none'; connect-src 'none'"><style>html{color-scheme:dark}body{margin:0;overflow-wrap:anywhere}img{max-width:100%}button,a{touch-action:manipulation}${css}</style></head><body>${sanitizeThemeHtml(rendered.html)}<script nonce="${nonce}">${bridge}</script></body></html>`;
-  }, [code.html, code.css, data, presence, followingCount, nonce, reducedMotion]);
+    return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'nonce-${nonce}'; style-src 'unsafe-inline'; img-src https: ${window.location.origin}; base-uri 'none'; form-action 'none'; connect-src 'none'"><style>html{color-scheme:dark}body{margin:0;overflow-wrap:anywhere;background:#09090b;color:#fafafa;font-family:system-ui,sans-serif}img{max-width:100%}button,a{touch-action:manipulation}</style><style id="tatakai-profile-theme-css">${css.replace(/</g, '\\3c ')}</style></head><body>${html}<script nonce="${nonce}">${bridge}</script></body></html>`;
+  });
+  useEffect(() => {
+    const timer = window.setTimeout(() => { if (!hasRendered.current) setFailed(true); }, 10_000);
+    return () => window.clearTimeout(timer);
+  }, [reload]);
   useEffect(() => {
     let disposed = false;
     const receive = async (event: MessageEvent) => {
       if (event.source !== frame.current?.contentWindow || event.data?.channel !== 'tatakai-profile-theme' || event.data?.token !== nonce) return;
       const { action } = event.data;
+      if (action === 'ready') { bridgeReady.current = true; renderContent(); return; }
+      if (action === 'rendered') { if (event.data.revision === renderRevision.current) { hasRendered.current = true; setReady(true); setFailed(false); } return; }
       if (action === 'resize') { if (!preview && !compact && Number.isFinite(event.data.height)) setHeight(Math.max(window.innerHeight, 500, Math.min(30000, event.data.height))); return; }
       if (action === 'badge-hide') { setHoveredBadge(null); return; }
       if (action === 'badge-hover' || action === 'badge-details') {
@@ -89,15 +128,24 @@ export function CustomProfileThemeFrame({ code, data, followingCount = 0, previe
     const fit = () => { if (!preview && !compact) setHeight(Math.max(500, window.innerHeight)); };
     window.addEventListener('resize', fit);
     return () => { disposed = true; window.removeEventListener('message', receive); window.removeEventListener('resize', fit); };
-  }, [data, user, preview, compact, nonce, openSettings, openChat, navigate, onOriginal, onMessageOpened, onBack]);
+  }, [data, user, preview, compact, nonce, renderContent, openSettings, openChat, navigate, onOriginal, onMessageOpened, onBack]);
+  const frameStyle: CSSProperties = {
+    height: compact ? 430 : preview ? previewViewport?.height ?? 620 : height,
+    width: scaledPreview ? previewViewport.width : '100%', border: 0, display: 'block', visibility: ready ? 'visible' : 'hidden',
+    position: scaledPreview ? 'absolute' : undefined, top: scaledPreview ? 0 : undefined, left: scaledPreview ? 0 : undefined,
+    transform: scaledPreview ? `scale(${scale})` : undefined, transformOrigin: scaledPreview ? 'top left' : undefined,
+  };
   return <>
-    <iframe ref={frame} title={preview ? 'Custom profile theme preview' : `${code.theme_name} profile theme`} sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox" referrerPolicy="no-referrer" srcDoc={doc} className="custom-profile-theme-frame" style={{ height: compact ? 430 : preview ? 620 : height, width: '100%', border: 0, display: 'block' }} />
+    <div ref={viewport} className="custom-profile-theme-viewport" style={scaledPreview ? { height: previewViewport.height * scale, overflow: 'hidden' } : undefined}>
+      <iframe key={reload} ref={frame} title={preview ? 'Custom profile theme preview' : `${code.theme_name} profile theme`} sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox" referrerPolicy="no-referrer" srcDoc={doc} className="custom-profile-theme-frame" onLoad={() => { bridgeReady.current = true; renderContent(); }} onError={() => setFailed(true)} style={frameStyle} />
+      {!ready && <div className="custom-profile-theme-loading" role={failed ? 'alert' : 'status'} aria-busy={!failed}><p>{failed ? 'The custom theme could not load.' : preview ? 'Loading theme preview…' : 'Loading profile theme…'}</p>{failed && <button type="button" onClick={() => { bridgeReady.current = false; hasRendered.current = false; renderRevision.current++; setReady(false); setFailed(false); setReload(value => value + 1); }}>Retry</button>}</div>}
+    </div>
     <Popover open={!!hoveredBadge} onOpenChange={open => { if (!open) setHoveredBadge(null); }}>
       <PopoverAnchor virtualRef={badgeAnchor} />
       <PopoverContent style={badgeSurface} side="top" sideOffset={10} onOpenAutoFocus={event => event.preventDefault()} onCloseAutoFocus={event => event.preventDefault()} className="badge-widget-tooltip z-[160] w-72 rounded-xl border-border bg-popover p-0 text-popover-foreground">
         {hoveredBadge && <BadgeInfoCard badge={hoveredBadge} />}
       </PopoverContent>
     </Popover>
-    <BadgeInfoDialog badge={selectedBadge} style={badgeSurface} onClose={() => setSelectedBadge(null)} />
+    <BadgeInfoDialog badge={selectedBadge} style={badgeSurface} userId={preview ? undefined : data.owner.user_id} onClose={() => setSelectedBadge(null)} />
   </>;
 }

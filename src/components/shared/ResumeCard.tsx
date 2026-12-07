@@ -123,7 +123,7 @@ export function ResumeCard({
         )}
       </div>
 
-      <div className="pointer-events-none flex min-w-0 flex-1 flex-col">
+      <div data-resume-content className="pointer-events-none flex min-w-0 flex-1 flex-col">
         {titleHref ? (
           <Link
             to={titleHref}
@@ -139,7 +139,7 @@ export function ResumeCard({
         )}
 
         {primaryMeta ? (
-          <p className="mt-1.5 line-clamp-1 text-xs font-bold uppercase tracking-[0.14em] text-primary">
+          <p data-resume-primary-meta className="mt-1.5 line-clamp-1 text-xs font-bold uppercase tracking-[0.14em] text-primary">
             {primaryMeta}
           </p>
         ) : null}
@@ -150,7 +150,7 @@ export function ResumeCard({
         <div className="mt-auto pt-3">
           {percent !== undefined ? (
             <>
-              <div className="mb-1.5 flex items-center justify-between text-[11px] font-bold text-card-foreground/75">
+              <div data-resume-progress className="mb-1.5 flex items-center justify-between text-[11px] font-bold text-card-foreground/75">
                 <span>{percent}%</span>
                 {progressNote ? <span>{progressNote}</span> : null}
               </div>
@@ -206,7 +206,7 @@ export function ResumeCard({
   ) : null;
 
   return (
-    <div className={shell}>
+    <div data-card-format="resume" className={shell}>
       {overlay}
       {body}
     </div>
@@ -217,7 +217,7 @@ export function ResumeCard({
 export function ResumeCardSkeleton() {
   useUiTranslation();
   return (
-    <div className="flex gap-4 rounded-2xl border border-border bg-card p-4">
+    <div data-card-format="resume" className="flex gap-4 rounded-2xl border border-border bg-card p-4">
       <div className="h-28 w-20 shrink-0 animate-pulse rounded-xl bg-white/[0.05]" />
       <div className="flex-1 space-y-2 py-1">
         <div className="h-4 w-3/4 animate-pulse rounded bg-white/[0.05]" />

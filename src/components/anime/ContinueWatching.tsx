@@ -8,6 +8,7 @@ import { ArrowRight, Clock, History, Play } from 'lucide-react';
 
 import {
   useContinueWatching,
+  useRemoveWatchHistory,
   migrateGuestProgressToAccount,
 } from '@/hooks/user/useWatchHistory';
 import { useAuth } from '@/contexts/AuthContext';
@@ -15,7 +16,7 @@ import { ProgressBar } from '@/components/ui/ProgressBar';
 import { getProxiedImageUrl } from '@/lib/api';
 import { fetchAniZipMapping } from '@/lib/mapping/anizip';
 import { HomeSectionHeading } from '@/components/home/HomeSectionHeading';
-import { Peekable } from '@/components/media/MediaQuickPeek';
+import { ResumeHistoryCard } from '@/components/shared/ResumeHistoryCard';
 import { peekFromAnime } from '@/components/media/quickPeekStore';
 import i18n from '@/lib/i18n';
 
@@ -43,7 +44,10 @@ function resolveAnilistId(animeId: string, rawAnilist?: number | null): number |
 
 type ContinueItem = NonNullable<ReturnType<typeof useContinueWatching>['data']>[number];
 
-const ContinueCard = memo(function ContinueCard({ item }: { item: ContinueItem }) {
+const ContinueCard = memo(function ContinueCard({ item, onRemove }: {
+  item: ContinueItem;
+  onRemove: (animeId: string) => Promise<void>;
+}) {
   useUiTranslation();
   const { t } = useTranslation();
   const progressSeconds = Math.max(0, Number(item.progress_seconds) || 0);
@@ -55,8 +59,7 @@ const ContinueCard = memo(function ContinueCard({ item }: { item: ContinueItem }
   const timeLeft =
     durationSeconds > 0 ? formatTimeLeft(durationSeconds - progressSeconds) : null;
 
-  const rawAnilist = (item as unknown as { anilist_id?: number | null }).anilist_id;
-  const anilistId = resolveAnilistId(item.anime_id, rawAnilist);
+  const anilistId = resolveAnilistId(item.anime_id, item.anilist_id);
 
   // Episode screencap + title for the exact episode being resumed — cached 10min.
   const { data: episodeDetail } = useQuery({
@@ -81,8 +84,9 @@ const ContinueCard = memo(function ContinueCard({ item }: { item: ContinueItem }
   const epTitle = episodeDetail?.title ?? null;
 
   return (
-    <Peekable
-      key={item.id}
+    <ResumeHistoryCard
+      title={item.anime_name}
+      onRemove={() => onRemove(item.anime_id)}
       media={peekFromAnime(
         { id: item.anime_id, name: item.anime_name, poster: item.anime_poster },
         `/anime/${item.anime_id}`,
@@ -92,6 +96,7 @@ const ContinueCard = memo(function ContinueCard({ item }: { item: ContinueItem }
         to={`/watch/${encodeURIComponent(item.episode_id)}?t=${Math.floor(progressSeconds)}`}
         aria-label={percent !== null ? t('discover.resumeLabelWithPercent', { name: item.anime_name, episode: item.episode_number, percent }) : t('discover.resumeLabel', { name: item.anime_name, episode: item.episode_number })}
         data-mobile-poster-card
+        data-card-format="episode"
         data-resume-card={progressSeconds > 0 || undefined}
         className="group flex w-full flex-col overflow-hidden rounded-2xl border border-white/[0.07] bg-white/[0.02] transition-[color,background-color,border-color,opacity] duration-300 hover:border-primary/40 hover:bg-white/[0.04]  focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background active:scale-[0.99]"
       >
@@ -116,7 +121,7 @@ const ContinueCard = memo(function ContinueCard({ item }: { item: ContinueItem }
             {t('migration.episodeShort')} {item.episode_number}
           </span>
           {timeLeft && (
-            <span className="absolute right-2 top-2 inline-flex items-center gap-1 rounded-full bg-black/70 px-2 py-1 text-xs font-medium text-white/85 backdrop-blur-sm">
+            <span className="absolute right-2 top-2 inline-flex items-center gap-1 rounded-full bg-black/70 px-2 py-1 text-xs font-medium text-white/85 backdrop-blur-sm group-focus-within/history:right-12 [@media(hover:hover)]:group-hover/history:right-12">
               <Clock className="h-3 w-3" aria-hidden="true" />
               {timeLeft}
             </span>
@@ -146,7 +151,7 @@ const ContinueCard = memo(function ContinueCard({ item }: { item: ContinueItem }
         </div>
 
         {/* Series + resume line */}
-        <div className="flex items-center gap-2.5 p-3">
+        <div data-episode-body className="flex items-center gap-2.5 p-3">
           <img
             src={poster}
             alt=""
@@ -180,7 +185,7 @@ const ContinueCard = memo(function ContinueCard({ item }: { item: ContinueItem }
           </div>
         )}
       </Link>
-    </Peekable>
+    </ResumeHistoryCard>
   );
 });
 
@@ -189,6 +194,7 @@ export function ContinueWatching() {
   const { t } = useTranslation();
   const { user } = useAuth();
   const { data: items, isLoading } = useContinueWatching();
+  const { mutateAsync: removeHistory } = useRemoveWatchHistory();
 
   useEffect(() => {
     if (user?.id) void migrateGuestProgressToAccount(user.id);
@@ -220,8 +226,8 @@ export function ContinueWatching() {
       />
 
       <div data-mobile-home-rail="resume" className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        {items.slice(0, 4).map((item) => (
-          <ContinueCard key={item.id} item={item} />
+        {items.map((item) => (
+          <ContinueCard key={item.anime_id} item={item} onRemove={removeHistory} />
         ))}
       </div>
     </section>

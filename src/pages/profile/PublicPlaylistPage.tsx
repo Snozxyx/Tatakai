@@ -8,6 +8,7 @@ import { resolveBackendOrigin } from '@/lib/api/backendOrigin';
 import { Button } from '@/components/ui/button';
 import { toast } from 'sonner';
 import { supabase } from '@/integrations/supabase/client';
+import { useRecordPlaylistView } from '@/hooks/user/usePlaylistSocial';
 import { Seo } from '@/components/seo/Seo';
 
 function normalizeOwnerName(value: unknown): string | null {
@@ -69,6 +70,7 @@ export default function PublicPlaylistPage() {
   const [ownerName, setOwnerName] = useState('Unknown');
   const [loading, setLoading] = useState(true);
   const embed = searchParams.get('embed') === '1';
+  useRecordPlaylistView(!loading && !embed ? playlist?.id : undefined);
 
   useEffect(() => {
     if (!shareSlug) return;

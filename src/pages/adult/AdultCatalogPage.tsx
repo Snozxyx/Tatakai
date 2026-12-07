@@ -12,7 +12,7 @@ import {
   selectedAdultCategories,
 } from "@/lib/adultContentPolicy";
 import { adultApi, type AdultMedia, type AdultPage, type AdultHome } from "@/lib/adultApi";
-import { selectMediaTitle, selectReadingTitle } from "@/lib/titleLanguage";
+import { selectMediaTitle, selectReadingTitle, selectSearchTitle } from "@/lib/titleLanguage";
 import "@/components/layout/catalog-polish.css";
 const kinds = ["anime", "manga", "novel"] as const;
 const title = (m: AdultMedia) =>
@@ -40,6 +40,7 @@ export default function AdultCatalogPage({
     location.pathname.includes("/discover") ||
     location.pathname.includes("/genre");
   const trending = location.pathname.includes("/trending");
+  const searchTerm = search || trending ? params.get("q") || "" : "";
   const [term, setTerm] = useState(params.get("q") || "");
   const page = Math.max(1, Number(params.get("page")) || 1);
   const filterKey = categories.join(",");
@@ -85,7 +86,7 @@ export default function AdultCatalogPage({
             libraryActions={Boolean(m.anilistId)}
             item={{
               id: m.id,
-              name: title(m),
+              name: selectSearchTitle(m, searchTerm, title(m)),
               poster: m.coverImageLarge || "",
               banner: m.bannerImage,
               description: m.description,

@@ -17,11 +17,12 @@ import {
   ResumeCard,
   ResumeCardSkeleton,
 } from '@/components/shared/ResumeCard';
-import { useMangaContinueReading } from '@/hooks/user/useMangaReadlist';
+import { useMangaContinueReading, useRemoveReadingHistory } from '@/hooks/user/useMangaReadlist';
 import { useAuth } from '@/contexts/AuthContext';
 import { getProxiedImageUrl } from '@/lib/api';
-import { Peekable } from '@/components/media/MediaQuickPeek';
+import { ResumeHistoryCard } from '@/components/shared/ResumeHistoryCard';
 import { peekFromManga } from '@/components/media/quickPeekStore';
+import { buildMangaReaderQuery } from '@/lib/reader/mangaResume';
 
 const LIMIT = 6;
 
@@ -29,6 +30,7 @@ export function LastReadMangaSection() {
   useUiTranslation();
   const { user } = useAuth();
   const { data: continueRows = [], isLoading } = useMangaContinueReading(LIMIT);
+  const { mutateAsync: removeHistory } = useRemoveReadingHistory('manga');
 
   return (
     <section className="mb-12 space-y-5 animate-in fade-in slide-in-from-bottom-4 duration-500">
@@ -62,40 +64,41 @@ export function LastReadMangaSection() {
         </div>
       ) : continueRows.length > 0 ? (
         <div data-mobile-home-rail="resume" className={RESUME_GRID_CLASS}>
-          {continueRows.map((item) => {
+          {continueRows.map(({ item, next }) => {
+            const chapterNumber = next ? next.chapter.chapterNumber : item.last_chapter_number;
+            const chapterTitle = next ? next.chapter.chapterTitle : item.last_chapter_title;
             const chapterLabel =
-              item.last_chapter_number != null
-                ? uiI18n.t('app.chapter_i18n_value_0_e0f6e591', { value0: item.last_chapter_number })
-                : item.last_chapter_title || uiI18n.t('app.last_chapter_c965c810');
-            const lastPage = Math.max(0, Number(item.last_page_index || 0));
-            const totalPages = Number(item.total_pages || 0);
+              chapterNumber != null
+                ? uiI18n.t('app.chapter_i18n_value_0_e0f6e591', { value0: chapterNumber })
+                : chapterTitle || uiI18n.t(next ? 'app.reader_next_chapter' : 'app.last_chapter_c965c810');
+            const lastPage = next ? 0 : Math.max(0, Number(item.last_page_index || 0));
+            const totalPages = next ? 0 : Number(item.total_pages || 0);
             const pageLabel = totalPages > 0 ? uiI18n.t('app.i18n_value_0_i18n_value_1_68ff458e', { value0: lastPage + 1, value1: totalPages }) : uiI18n.t('app.i18n_value_0_f0862f54', { value0: lastPage + 1 });
             const progressPercent =
               totalPages > 0 ? Math.min(100, Math.round(((lastPage + 1) / totalPages) * 100)) : 0;
-            const chapterKey = item.last_chapter_key || '';
-            // Thread provider + chapter number/title into the query so the reader
-            // reaches the extension runtime (it dead-ends without a provider) and
-            // shows a real title instead of the raw `provider:key` string.
-            // ResumeCard renders a plain <Link href>, so router state is not an
-            // option — everything travels as query params.
-            const resumeParams = new URLSearchParams();
-            resumeParams.set('chapterKey', chapterKey);
-            if (item.last_provider) resumeParams.set('provider', item.last_provider);
-            if (item.last_chapter_number != null)
-              resumeParams.set('chapterNumber', String(item.last_chapter_number));
-            if (item.last_chapter_title) resumeParams.set('chapterTitle', item.last_chapter_title);
-            resumeParams.set('page', String(lastPage));
-            const resumeHref = `/manga/read/${item.manga_id}?${resumeParams.toString()}`;
+            const resumeParams = buildMangaReaderQuery({
+              chapterKey: next?.source.chapterKey ?? item.last_chapter_key ?? '',
+              provider: next?.source.provider ?? item.last_provider,
+              providerChapterId: next?.source.providerChapterId,
+              language: next?.source.language ?? item.last_language,
+              chapterNumber,
+              chapterTitle,
+              page: lastPage,
+            });
+            const resumeHref = `/manga/read/${encodeURIComponent(item.manga_id)}?${resumeParams}`;
 
             return (
-              <Peekable
-                key={item.id}
+              <ResumeHistoryCard
+                key={item.manga_id}
+                title={item.manga_title}
+                onRemove={() => removeHistory(item.manga_id)}
                 media={peekFromManga(
                   { id: item.manga_id, name: item.manga_title, poster: item.manga_poster },
                   `/manga/${item.manga_id}`,
                 )}
               >
               <ResumeCard
+                className="pr-12"
                 href={resumeHref}
                 titleHref={`/manga/${item.manga_id}`}
                 poster={item.manga_poster ? getProxiedImageUrl(item.manga_poster) : undefined}
@@ -112,7 +115,7 @@ export function LastReadMangaSection() {
                     {uiI18n.t('app.page_fb06270f')} {pageLabel}
                   </span>
                 }
-                progress={progressPercent}
+                progress={next ? undefined : progressPercent}
                 resumed={(progressPercent ?? 0) > 0}
                 progressNote={
                   totalPages > 0 ? (
@@ -122,7 +125,7 @@ export function LastReadMangaSection() {
                 overlayIcon={BookOpen}
                 fallbackIcon={BookMarked}
               />
-              </Peekable>
+              </ResumeHistoryCard>
             );
           })}
         </div>

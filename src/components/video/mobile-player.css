@@ -1,4 +1,5 @@
 .tatakai-mobile-player {
+  container-type: inline-size;
   min-height: 320px;
   isolation: isolate;
   border-radius: inherit;
@@ -81,4 +82,11 @@
 @media (orientation: landscape) and (max-height: 400px) {
   .is-player-fullscreen .mobile-player-center { top: 46%; }
   .is-player-fullscreen .mobile-player-bottom > div:last-child > div { gap: 4px; }
+}
+
+/* A folded pane can be narrow even when the whole window is tablet-width. */
+@container (max-width: 600px) {
+  .mobile-player-bottom > div:last-child { flex-direction: column !important; align-items: stretch !important; }
+  .mobile-player-bottom > div:last-child > div { justify-content: space-between !important; gap: 4px !important; }
+  .mobile-player-center { gap: 28px !important; }
 }

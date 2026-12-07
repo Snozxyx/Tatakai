@@ -1,7 +1,7 @@
 {
   "name": "tatakai",
   "private": true,
-  "version": "6.4.6",
+  "version": "6.4.7",
   "description": "Tatakai â€” an extension-based otaku community for tracking anime & manga",
   "author": {
     "name": "Snozxyx",
@@ -53,9 +53,7 @@
     "build:report": "node scripts/bundle-report.mjs",
     "rtx:build": "node scripts/build-rtx-video.mjs --required",
     "version": "node scripts/sync-native-version.mjs",
-    "release:sync-version": "node scripts/sync-native-version.mjs",
-    "dev:contributor": "vite --mode contributor",
-    "dev:api": "npm --prefix tatakaiapi run dev:contributor"
+    "release:sync-version": "node scripts/sync-native-version.mjs"
   },
   "dependencies": {
     "@biwills/kittentts": "^1.0.0",

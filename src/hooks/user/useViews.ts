@@ -3,6 +3,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
 import { useCallback, useEffect, useRef } from 'react';
+import { isIncognitoEnabled } from '@/lib/incognito';
 
 // Generate or get session ID for anonymous tracking
 function getSessionId(): string {
@@ -122,6 +123,7 @@ export function useRecordView() {
       episodeId: string; 
       watchDuration?: number;
     }) => {
+      if (isIncognitoEnabled()) return;
       const sessionId = getSessionId();
       
       try {
@@ -160,7 +162,7 @@ export function useViewTracker(animeId: string | undefined, episodeId: string | 
   
   // Start tracking when component mounts
   useEffect(() => {
-    if (!animeId || !episodeId) return;
+    if (!animeId || !episodeId || isIncognitoEnabled()) return;
     
     startTimeRef.current = Date.now();
     recordedRef.current = false;

@@ -147,7 +147,11 @@ function ConversationView({ conversation, active, onBack }: { conversation: Dire
       <Button variant="ghost" size="sm" disabled={blocked.isLoading} onClick={async () => {
         if (!blocked.data && !await confirm({ title: `Block ${name}?`, description: 'Neither of you will be able to send messages to the other.', confirmLabel: 'Block' })) return;
         const { error } = blocked.data ? await db.from('user_blocks').delete().eq('blocker_id', user!.id).eq('blocked_id', otherId) : await db.from('user_blocks').insert({ blocker_id: user!.id, blocked_id: otherId });
-        if (error) toast.error(error.message); else { await blocked.refetch(); refresh(); }
+        if (error) toast.error(error.message); else {
+          void cache.invalidateQueries({ queryKey: ['library-comparison', user?.id] });
+          await blocked.refetch();
+          refresh();
+        }
       }}><ShieldBan className="mr-1.5 h-4 w-4" />{blocked.data ? 'Unblock' : 'Block'}</Button>
     </div>
     <div className="messages-history min-h-0 flex-1 overflow-y-auto p-4" role="log" aria-label="Private conversation">

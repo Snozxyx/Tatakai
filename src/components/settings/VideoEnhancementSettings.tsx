@@ -32,13 +32,14 @@ export function VideoEnhancementSettings() {
     return () => window.removeEventListener('tatakai-video-enhancement-status', receive);
   }, []);
   const engine = settings.videoEnhancementEngine;
+  const amfBenchmark = caps?.engine === 'amd-amf';
   return <section className="space-y-3" aria-label="Video enhancement">
     <h3 className="text-sm font-medium">Video enhancement</h3>
     <SettingRow title="Engine" description="Enhance anime frames while keeping subtitles, playback speed, and audio in sync." control={({ labelId }) => <Select value={engine} onValueChange={value => updateSetting('videoEnhancementEngine', value as VideoEnhancementEngine)}>
       <SelectTrigger aria-labelledby={labelId} className="h-9 w-44"><SelectValue /></SelectTrigger><SelectContent>
-        <SelectItem value="off">Off</SelectItem><SelectItem value="anime4k">Anime4K</SelectItem><SelectItem value="rtx" disabled={!caps?.available}>RTX Video · beta</SelectItem>
+        <SelectItem value="off">Off</SelectItem><SelectItem value="anime4k">Anime4K</SelectItem><SelectItem value="rtx" disabled={!caps?.available}>{amfBenchmark ? 'AMD AMF benchmark' : 'RTX Video · beta'}</SelectItem>
       </SelectContent></Select>} />
-    <p role="status" aria-live="polite" className="text-xs text-muted-foreground">{!bridge ? 'RTX Video requires the Windows desktop app and a supported NVIDIA RTX GPU.' : !caps ? 'Checking NVIDIA RTX Video support…' : !caps.available ? caps.reason : `RTX Video ready on ${caps.adapter}. Output capped at ${caps.maxOutputHeight}p.`}</p>
+    <p role="status" aria-live="polite" className="text-xs text-muted-foreground">{!bridge ? 'RTX Video requires the Windows desktop app and a supported NVIDIA RTX GPU.' : !caps ? 'Checking hardware video support…' : !caps.available ? caps.reason : `${amfBenchmark ? 'AMD AMF' : 'RTX Video'} ready on ${caps.adapter}. Output capped at ${caps.maxOutputHeight}p.`}</p>
     {bridge && <Button type="button" size="sm" variant="ghost" disabled={!caps} onClick={() => void checkCompatibility()}>{caps ? 'Check compatibility' : 'Checking compatibility…'}</Button>}
     {caps?.restartRequired && bridge && <Button type="button" size="sm" variant="secondary" onClick={() => void bridge.restartWithGpuPreference(true).catch(error => setGpuError(String(error)))}>Use NVIDIA GPU & restart</Button>}
     {caps?.restartRequired && <p className="text-xs text-muted-foreground">Using the dedicated GPU can increase laptop power use. You can return to the system GPU from these settings.</p>}
@@ -50,7 +51,7 @@ export function VideoEnhancementSettings() {
       <SelectTrigger aria-labelledby={labelId} className="h-9 w-44"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="light">Light</SelectItem><SelectItem value="balanced" disabled={isMobileNative() && engine === 'anime4k'}>Balanced</SelectItem><SelectItem value="high" disabled={isMobileNative() && engine === 'anime4k'}>High quality</SelectItem></SelectContent></Select>} />}
     {engine === 'anime4k' && !isMobileNative() && <SettingRow title="Anime4K processing" description="Keep a legacy restore-only or upscale-only preference, or use the selected quality preset." control={({ labelId }) => <Select value={settings.anime4kPreset} onValueChange={value => updateSetting('anime4kPreset', value as typeof settings.anime4kPreset)}><SelectTrigger aria-labelledby={labelId} className="h-9 w-44"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="light">Light · restore</SelectItem><SelectItem value="standard">Balanced · 2×</SelectItem><SelectItem value="high">High quality · 2×</SelectItem><SelectItem value="restore">Restore only</SelectItem><SelectItem value="upscale">Upscale only · 2×</SelectItem></SelectContent></Select>} />}
     {engine === 'anime4k' && <UpscalerPreview engine="anime4k" preset={isMobileNative() ? 'light' : settings.anime4kPreset} />}
-    {engine === 'rtx' && <p className="text-xs text-muted-foreground">RTX Video uses NVIDIA’s Super Resolution engine. It preserves SDR output; HDR conversion and frame generation are off.</p>}
+    {engine === 'rtx' && <p className="text-xs text-muted-foreground">{amfBenchmark ? 'The AMD benchmark uses AMF VideoSR 1.0 for SDR video.' : 'RTX Video uses NVIDIA’s Super Resolution engine for SDR video.'}</p>}
     {engine === 'rtx' && <UpscalerPreview engine="rtx" quality={settings.videoEnhancementQuality} disabled={!caps?.available} />}
   </section>;
 }

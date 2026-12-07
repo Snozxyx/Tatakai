@@ -1,15 +1,15 @@
 import uiI18n from '@/lib/uiI18n';
 import { useUiTranslation } from '@/hooks/ui/useUiTranslation';
-import { useState, useEffect, memo } from 'react';
+import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { ArrowRight, Clock, Play, X } from 'lucide-react';
-import { useAuth } from '@/contexts/AuthContext';
-import { getLocalContinueWatching, removeFromLocalContinueWatching, LocalContinueWatchingItem } from '@/lib/localStorage';
+import { ArrowRight, Clock, Play } from 'lucide-react';
+import { useContinueWatching, useRemoveWatchHistory } from '@/hooks/user/useWatchHistory';
+import type { WatchHistoryItem } from '@/lib/continueWatching';
 import { getProxiedImageUrl } from '@/lib/api';
 import { fetchAniZipMapping } from '@/lib/mapping/anizip';
-import { Peekable } from '@/components/media/MediaQuickPeek';
+import { ResumeHistoryCard } from '@/components/shared/ResumeHistoryCard';
 import { peekFromAnime } from '@/components/media/quickPeekStore';
 import i18n from '@/lib/i18n';
 
@@ -39,14 +39,14 @@ const LocalContinueCard = memo(function LocalContinueCard({
   onRemove,
   onOpen,
 }: {
-  item: LocalContinueWatchingItem;
-  onRemove: (e: React.MouseEvent, episodeId: string) => void;
-  onOpen: (item: LocalContinueWatchingItem) => void;
+  item: WatchHistoryItem;
+  onRemove: (animeId: string) => Promise<void>;
+  onOpen: (item: WatchHistoryItem) => void;
 }) {
   useUiTranslation();
-  const progressSeconds = Math.max(0, Number(item.progressSeconds) || 0);
+  const progressSeconds = Math.max(0, Number(item.progress_seconds) || 0);
   const { t } = useTranslation();
-  const durationSeconds = Math.max(0, Number(item.durationSeconds) || 0);
+  const durationSeconds = Math.max(0, Number(item.duration_seconds) || 0);
   const percent =
     durationSeconds > 0
       ? Math.min(100, Math.round((progressSeconds / durationSeconds) * 100))
@@ -54,14 +54,14 @@ const LocalContinueCard = memo(function LocalContinueCard({
   const timeLeft =
     durationSeconds > 0 ? formatTimeLeft(durationSeconds - progressSeconds) : null;
 
-  const anilistId = resolveAnilistId(item.animeId);
+  const anilistId = item.anilist_id ?? resolveAnilistId(item.anime_id);
   const { data: episodeDetail } = useQuery({
-    queryKey: ['local-continue-episode-detail', anilistId ?? item.animeId, item.episodeNumber],
+    queryKey: ['local-continue-episode-detail', anilistId ?? item.anime_id, item.episode_number],
     queryFn: async () => {
       if (!anilistId) return null;
       try {
         const mapping = await fetchAniZipMapping(anilistId);
-        return mapping?.byNumber.get(item.episodeNumber) ?? null;
+        return mapping?.byNumber.get(item.episode_number) ?? null;
       } catch {
         return null;
       }
@@ -72,16 +72,17 @@ const LocalContinueCard = memo(function LocalContinueCard({
     retry: false,
   });
 
-  const poster = item.animePoster ? getProxiedImageUrl(item.animePoster) : '/placeholder.svg';
+  const poster = item.anime_poster ? getProxiedImageUrl(item.anime_poster) : '/placeholder.svg';
   const thumb = episodeDetail?.image ? getProxiedImageUrl(episodeDetail.image) : poster;
   const epTitle = episodeDetail?.title ?? null;
 
   return (
-    <Peekable
-      key={item.episodeId}
+    <ResumeHistoryCard
+      title={item.anime_name}
+      onRemove={() => onRemove(item.anime_id)}
       media={peekFromAnime(
-        { id: item.animeId, name: item.animeName, poster: item.animePoster },
-        `/anime/${item.animeId}`,
+        { id: item.anime_id, name: item.anime_name, poster: item.anime_poster },
+        `/anime/${item.anime_id}`,
       )}
     >
       <div
@@ -97,19 +98,11 @@ const LocalContinueCard = memo(function LocalContinueCard({
           }
         }}
       >
-        <button
-          onClick={(e) => onRemove(e, item.episodeId)}
-          className="absolute right-2 top-2 z-20 flex h-7 w-7 items-center justify-center rounded-full border border-white/10 bg-black/70 text-white/70 opacity-90 backdrop-blur-sm transition-all duration-200 hover:border-destructive/50 hover:bg-destructive hover:text-destructive-foreground sm:opacity-0 sm:group-hover:opacity-100"
-          aria-label={t('discover.removeFromContinueWatching', { name: item.animeName })}
-        >
-          <X className="h-3.5 w-3.5" />
-        </button>
-
         {/* Landscape episode thumbnail */}
         <div className="relative aspect-video w-full overflow-hidden bg-white/[0.04]">
           <img
             src={thumb}
-            alt={epTitle ? t('migration.episodeTitle', { number: item.episodeNumber, title: epTitle }) : t('migration.animeEpisode', { name: item.animeName, number: item.episodeNumber })}
+            alt={epTitle ? t('migration.episodeTitle', { number: item.episode_number, title: epTitle }) : t('migration.animeEpisode', { name: item.anime_name, number: item.episode_number })}
             loading="lazy"
             decoding="async"
             className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-[1.04]"
@@ -117,10 +110,10 @@ const LocalContinueCard = memo(function LocalContinueCard({
           <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-transparent to-transparent" />
 
           <span className="absolute left-2 top-2 rounded-md bg-black/70 px-2 py-1 text-[10px] font-black uppercase tracking-wider text-white backdrop-blur-sm">
-            {t('migration.episodeShort')} {item.episodeNumber}
+            {t('migration.episodeShort')} {item.episode_number}
           </span>
           {timeLeft && (
-            <span className="absolute right-2 top-2 inline-flex items-center gap-1 rounded-full bg-black/70 px-2 py-1 text-[10px] font-bold text-white/85 backdrop-blur-sm">
+            <span className="absolute right-2 top-2 inline-flex items-center gap-1 rounded-full bg-black/70 px-2 py-1 text-[10px] font-bold text-white/85 backdrop-blur-sm group-focus-within/history:right-12 [@media(hover:hover)]:group-hover/history:right-12">
               <Clock className="h-3 w-3" aria-hidden="true" />
               {timeLeft}
             </span>
@@ -152,11 +145,11 @@ const LocalContinueCard = memo(function LocalContinueCard({
           <img src={poster} alt="" loading="lazy" className="h-10 w-8 shrink-0 rounded-md object-cover" />
           <div className="min-w-0 flex-1">
             <h3 className="line-clamp-1 text-[13px] font-bold leading-tight text-white/90 transition-colors group-hover:text-primary">
-              {item.animeName}
+              {item.anime_name}
             </h3>
             <div className="mt-0.5 flex items-center justify-between gap-2 text-[11px] text-white/50">
               <span className="truncate">
-                {t('anime.episode')} {item.episodeNumber}
+                {t('anime.episode')} {item.episode_number}
                 {epTitle ? uiI18n.t('app.i18n_value_0_723b674d', { value0: epTitle }) : ''}
               </span>
               {percent !== null && <span className="shrink-0 tabular-nums font-bold text-white/60">{percent}%</span>}
@@ -168,36 +161,22 @@ const LocalContinueCard = memo(function LocalContinueCard({
           </div>
         </div>
       </div>
-    </Peekable>
+    </ResumeHistoryCard>
   );
 });
 
 export function LocalContinueWatching() {
   useUiTranslation();
   const { t } = useTranslation();
-  const { user } = useAuth();
-  const [items, setItems] = useState<LocalContinueWatchingItem[]>([]);
+  const { data: items } = useContinueWatching(true);
+  const { mutateAsync: removeHistory } = useRemoveWatchHistory();
   const navigate = useNavigate();
 
-  useEffect(() => {
-    // Only show localStorage continue watching for non-logged in users
-    if (!user) {
-      setItems(getLocalContinueWatching());
-    }
-  }, [user]);
+  if (items.length === 0) return null;
 
-  // For logged-in users, they use the database-backed ContinueWatching component
-  if (user || items.length === 0) return null;
-
-  const handleRemove = (e: React.MouseEvent, episodeId: string) => {
-    e.stopPropagation();
-    removeFromLocalContinueWatching(episodeId);
-    setItems(getLocalContinueWatching());
-  };
-
-  const handleOpen = (item: LocalContinueWatchingItem) => {
-    const progressSeconds = Math.max(0, Math.floor(Number(item.progressSeconds) || 0));
-    navigate(`/watch/${encodeURIComponent(item.episodeId)}?t=${progressSeconds}`);
+  const handleOpen = (item: WatchHistoryItem) => {
+    const progressSeconds = Math.max(0, Math.floor(Number(item.progress_seconds) || 0));
+    navigate(`/watch/${encodeURIComponent(item.episode_id)}?t=${progressSeconds}`);
   };
 
   return (
@@ -227,8 +206,8 @@ export function LocalContinueWatching() {
       </div>
 
       <div data-mobile-home-rail="resume" className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        {items.slice(0, 4).map((item) => (
-          <LocalContinueCard key={item.episodeId} item={item} onRemove={handleRemove} onOpen={handleOpen} />
+        {items.map((item) => (
+          <LocalContinueCard key={item.anime_id} item={item} onRemove={removeHistory} onOpen={handleOpen} />
         ))}
       </div>
     </section>

@@ -12,6 +12,8 @@ import { ReaderPanel } from "@/components/settings/panels/ReaderPanel";
 import { ThemedSelect } from "@/components/ui/themed-select";
 import type { ReaderSettings } from "@/hooks/media/useReaderSettings";
 import './reader-chrome.css';
+import { useFoldableViewport } from '@/hooks/ui/useFoldableViewport';
+import { foldableSheetBounds } from '@/lib/viewportSegments';
 
 export function ReaderToolButton({
   label,
@@ -76,10 +78,12 @@ export function ReaderSettingsSheet({
   onOpenChange(open: boolean): void;
   compact: boolean;
 }) {
+  const foldable = useFoldableViewport();
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent
         side={compact ? "bottom" : "right"}
+        style={foldableSheetBounds(foldable)}
         className="flex flex-col gap-0 overflow-hidden border-border bg-background/95 p-0 backdrop-blur-xl md:w-[400px] md:max-w-[400px] max-md:inset-x-2 max-md:bottom-2 max-md:top-auto max-md:h-auto max-md:max-h-[85dvh] max-md:w-auto max-md:rounded-3xl max-md:border max-md:shadow-2xl"
       >
         <div className="shrink-0 pt-2.5 md:hidden" aria-hidden>
@@ -120,10 +124,12 @@ export function ReaderNavigationSheet({
   ) => void;
   children: ReactNode;
 }) {
+  const foldable = useFoldableViewport();
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent
         side="bottom"
+        style={foldableSheetBounds(foldable)}
         className="flex max-h-[82dvh] flex-col overflow-hidden rounded-t-3xl border-border bg-background/95 px-0 pb-[max(1rem,env(safe-area-inset-bottom))] backdrop-blur-xl sm:mx-auto sm:max-w-xl"
       >
         <SheetHeader className="shrink-0 px-5 pr-14 text-left">

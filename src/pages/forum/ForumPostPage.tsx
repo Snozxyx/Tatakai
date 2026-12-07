@@ -6,7 +6,6 @@ import type { FC } from 'react';
 import { motion } from 'framer-motion';
 import { toast } from 'sonner';
 import { ArrowLeft, Trash2, Pin, Loader2 } from 'lucide-react';
-import { CommunitySidebar } from '@/components/community/feed/CommunitySidebar';
 import { MobileNav } from '@/components/layout/MobileNav';
 import { GlassPanel } from '@/components/ui/GlassPanel';
 import { Button } from '@/components/ui/button';
@@ -91,9 +90,8 @@ export default function ForumPostPage() {
         <div className="absolute inset-0 bg-gradient-to-b from-transparent via-background/90 to-background" />
       </div>
 
-      <CommunitySidebar />
 
-      <main className={cn('relative z-10 w-full transition-all duration-300', isDesktopApp ? 'pl-24 lg:pl-28' : 'pl-0 md:pl-20 lg:pl-24')}>
+      <main className={cn('relative z-10 w-full transition-all duration-300', isDesktopApp ? 'pl-4 lg:pl-8' : 'pl-0 lg:pl-4')}>
         <div className="mx-auto max-w-[1536px] px-4 pt-6 md:px-8 md:pt-10">
           <div className="mb-6 flex items-center justify-between">
             <Button variant="ghost" onClick={() => navigate('/community')} className="gap-2">

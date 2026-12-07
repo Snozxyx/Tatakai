@@ -1,0 +1,44 @@
+[data-reader-segment]:fullscreen {
+  width: var(--reader-segment-width) !important;
+  height: var(--reader-segment-height) !important;
+  min-height: 0 !important;
+  inset: auto !important;
+  left: var(--reader-segment-left) !important;
+  top: var(--reader-segment-top) !important;
+  margin: 0 !important;
+}
+
+[data-reader-segment] .reader-tools {
+  top: calc(var(--reader-segment-top) + var(--reader-segment-height) / 2);
+  left: calc(var(--reader-segment-left) + var(--reader-segment-width) - 12px);
+  right: auto;
+  bottom: auto;
+  transform: translate(-100%, -50%);
+  max-height: calc(var(--reader-segment-height) - var(--sat) - var(--sab) - 48px);
+  max-width: calc(var(--reader-segment-width) - 24px);
+}
+
+[data-reader-segment-compact="true"] .reader-tools {
+  --reader-tools-bottom: calc(24px + max(24px, var(--sab)));
+  top: calc(var(--reader-segment-top) + var(--reader-segment-height) - var(--reader-tools-bottom));
+  left: calc(var(--reader-segment-left) + var(--reader-segment-width) / 2);
+  transform: translate(-50%, -100%);
+  flex-direction: row;
+  gap: 8px;
+  padding: 8px;
+}
+
+[data-reader-segment-compact="true"][data-reader-chrome="true"] [data-reader-scroll] {
+  padding-bottom: calc(5rem + 24px + max(24px, var(--sab)));
+  scroll-padding-bottom: calc(5rem + 24px + max(24px, var(--sab)));
+}
+
+[data-reader-segment] > [role="status"] {
+  left: calc(var(--reader-segment-left) + var(--reader-segment-width) / 2);
+  max-width: calc(var(--reader-segment-width) - 24px);
+}
+
+[data-reader-segment] > button {
+  right: calc(100vw - var(--reader-segment-left) - var(--reader-segment-width) + 16px);
+  left: auto;
+}

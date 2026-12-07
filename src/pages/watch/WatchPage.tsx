@@ -1,12 +1,17 @@
 import { usePublishSocialActivity } from '@/hooks/community/useSocialActivity';
-import { watchMainClass, WATCH_GRID_CLASS, watchPlayerColumnClass, watchPlayerFrameClass, WATCH_EPISODE_PANEL_CLASS } from "@/components/watch/watchLayout";
+import { mediaLanguageLabel, mediaLanguageScore, preferredAudioTrack } from '@/lib/mediaLanguage';
+import { watchSourceAudioLanguage } from '@/lib/languageUtils';
+import { useAppThemePresentation } from '@/hooks/ui/useAppThemePresentation';
+import { CinemaWatchPage, CinemaWatchEpisodes } from '@/themes/cinema/CinemaWatchPage';
+import { WATCH_GRID_CLASS, watchPlayerColumnClass, watchPlayerFrameClass, WATCH_EPISODE_PANEL_CLASS } from "@/components/watch/watchLayout";
+import { FoldableWatchLayout } from '@/components/watch/FoldableWatchLayout';
 import uiI18n from '@/lib/uiI18n';
 import { useUiTranslation } from '@/hooks/ui/useUiTranslation';
 import { TorrentPreloadController } from '@/core/player/TorrentPreloadController';
 import { useDeveloperMode } from '@/hooks/ui/useDeveloperMode';
 import { SourceDebug } from '@/components/extensions/SourceDebug';
 import { ExtensionRequired } from '@/components/extensions/ExtensionRequired';
-import { useParams, useNavigate, useLocation } from "react-router-dom";
+import { Link, useParams, useNavigate, useLocation } from "react-router-dom";
 import { Capacitor } from "@capacitor/core";
 import {
   useEpisodeServers,
@@ -58,7 +63,9 @@ import { useIsMobile } from "@/hooks/ui/use-mobile";
 import { hasTorrentService } from "@/lib/platform/platform";
 import { debridOrchestrator } from "@/core/providers/debrid-orchestrator";
 import { buildUniqueSimpleNameMap, getFriendlyServerName, getSimpleServerDisplayName } from "@/lib/serverNames";
-import { updateLocalContinueWatching, getLocalContinueWatching } from "@/lib/localStorage";
+import { updateLocalContinueWatching, getLocalContinueWatching, getLocalContinueWatchingForAnime } from "@/lib/localStorage";
+import { hasFinishedEpisode } from "@/lib/continueWatching";
+import { isIncognitoEnabled } from '@/lib/incognito';
 import { getLocalTorrentSessionHistory, updateLocalTorrentSessionHistory, upsertLocalTorrentSessionHistory } from "@/lib/localStorage";
 import { useAuth } from "@/contexts/AuthContext";
 import { useUpdateWatchHistory } from '@/hooks/user/useWatchHistory';
@@ -172,6 +179,7 @@ function isNebulaServer(serverName?: string | null): boolean {
 
 export default function WatchPage() {
   useUiTranslation();
+  const cinema = useAppThemePresentation() === 'cinema';
   const { episodeId } = useParams<{ episodeId: string }>();
   const navigate = useNavigate();
   const location = useLocation();
@@ -889,14 +897,14 @@ export default function WatchPage() {
   const [category, setCategory] = useState<"sub" | "dub">(() => {
     // Check if there's a saved preference from continue watching
     const savedHistory = getLocalContinueWatching();
-    const saved = savedHistory.find(h => h.episodeId === decodeURIComponent(episodeId || ''));
+    const saved = savedHistory.find(h => h.episodeId === decodedEpisodeId) ?? getLocalContinueWatchingForAnime(animeId);
     return saved?.category || "sub";
   });
   const [selectedServerIndex, setSelectedServerIndex] = useState(-1); // -1 = not yet initialized
   const [selectedLangCode, setSelectedLangCode] = useState<string | null>(() => {
     // Load saved language preference from continue watching
     const savedHistory = getLocalContinueWatching();
-    const saved = savedHistory.find(h => h.episodeId === decodeURIComponent(episodeId || ''));
+    const saved = savedHistory.find(h => h.episodeId === decodedEpisodeId) ?? getLocalContinueWatchingForAnime(animeId);
     return saved?.languageCode || (settings.audioLanguage === 'auto' ? null : settings.audioLanguage);
   });
   const [selectedProviderServerKey, setSelectedProviderServerKey] = useState<string | null>(null);
@@ -905,7 +913,7 @@ export default function WatchPage() {
     if (storedPreferred) return storedPreferred;
     // Check if there's a saved server preference from continue watching
     const savedHistory = getLocalContinueWatching();
-    const saved = savedHistory.find(h => h.episodeId === decodeURIComponent(episodeId || ''));
+    const saved = savedHistory.find(h => h.episodeId === decodedEpisodeId) ?? getLocalContinueWatchingForAnime(animeId);
     return saved?.serverName || null;
   });
   const [failedServers, setFailedServers] = useState<Set<string>>(new Set());
@@ -1790,7 +1798,13 @@ export default function WatchPage() {
     ));
     if (!playable.length) return;
 
-    const candidate = playable.find((source: any) => (
+    const preferred = settings.audioLanguage === 'auto' ? undefined : preferredAudioTrack(
+      playable.map(source => ({ source, lang: watchSourceAudioLanguage(source) })), settings.audioLanguage,
+    );
+    const original = settings.audioLanguage !== 'auto'
+      ? playable.find(source => !source.isEmbed && (source.isDub === false || watchSourceAudioLanguage(source) === 'ja'))
+      : undefined;
+    const candidate = preferred?.source || original || playable.find((source: any) => (
       source.isEmbed !== true && source.sourceType !== "embed"
     )) || playable[0];
     const langCode = String(candidate.langCode || candidate.language || "unknown");
@@ -1813,6 +1827,7 @@ export default function WatchPage() {
     selectRegularServer,
     playbackTakeoverActive,
     visibleSources,
+    settings.audioLanguage,
   ]);
 
   const hasWatchAnimeWorldAvailable = useMemo(() => {
@@ -2165,6 +2180,10 @@ export default function WatchPage() {
   }, [playbackCandidateSource, playbackHeaders, committedPlaybackSource, playbackTakeoverActive]);
 
   const activePlaybackSource = committedPlaybackSource || playbackCandidateSource;
+  const sourceAudioLanguage = watchSourceAudioLanguage(activePlaybackSource) || watchSourceAudioLanguage(selectedSource);
+  const missingPreferredAudio = settings.audioLanguage !== 'auto' && Boolean(sourceAudioLanguage) &&
+    !mediaLanguageScore(sourceAudioLanguage, settings.audioLanguage) &&
+    !visibleSources.some(source => mediaLanguageScore(watchSourceAudioLanguage(source), settings.audioLanguage));
   const activePlaybackHeaders = committedPlaybackHeaders || playbackHeaders;
   const playbackLoading = torrentPlaybackLoading || debridPlaybackLoading || !playbackCandidateSource || !sourceReady;
 
@@ -2372,7 +2391,7 @@ export default function WatchPage() {
       if (isTorrentSource(source)) return acc;
       if (!source.providerName || source.providerName === 'TatakaiAPI' || source.langCode?.startsWith('marketplace-')) return acc;
 
-      let lang = source.language || "Unknown";
+      let lang = source.audioLanguage ? mediaLanguageLabel(watchSourceAudioLanguage(source) || source.audioLanguage) : source.language || "Unknown";
 
       // Manual overrides & Merging variants
       const lowerLang = lang.toLowerCase();
@@ -2450,7 +2469,7 @@ export default function WatchPage() {
     Object.entries(languageGroups).forEach(([lang, sources]) => {
       const filteredSources = sources.filter(
         (src) =>
-          normalizeWatchLanguageKey(src.language || src.audioLanguage || "") ===
+          normalizeWatchLanguageKey(src.audioLanguage || src.language || "") ===
           activeSourceLanguage,
       );
       if (filteredSources.length > 0) filtered[lang] = filteredSources;
@@ -2499,7 +2518,7 @@ export default function WatchPage() {
 
   // Save to localStorage for non-logged in users; save to DB for authenticated users
   useEffect(() => {
-    if (!animeData || !currentEpisode) return;
+    if (!animeData || !currentEpisode || isIncognitoEnabled()) return;
 
     // Prevent re-running for the same episode repeatedly (avoids update loops)
     if (initialSavedRef.current === decodedEpisodeId) return;
@@ -2510,7 +2529,8 @@ export default function WatchPage() {
       // slow servers source resolution takes longer than 5s, so this used to
       // write a zero-progress row that then raced — and sometimes beat — the
       // user's real position when another device merged its history.
-      if (lastPlaybackTimeRef.current <= 0) return;
+      if (lastPlaybackTimeRef.current <= 0 || isIncognitoEnabled()) return;
+      if (getLocalContinueWatching().some(item => item.episodeId === decodedEpisodeId)) return;
       if (user) {
         try {
           console.debug('[WatchPage] Saving watch history with IDs:', {
@@ -2544,6 +2564,8 @@ export default function WatchPage() {
           episodeNumber: currentEpisode.number,
           progressSeconds: 0,
           durationSeconds: 0,
+          completed: false,
+          anilistId: sourcesData?.anilistID || animeData.moreInfo.anilistId,
         });
       }
     }, 5000);
@@ -2908,7 +2930,9 @@ export default function WatchPage() {
       lastPlaybackTimeRef.current = progressSeconds;
       setStartedPlaybackEpisode(decodedEpisodeId);
     }
-    if (!animeData || !currentEpisode) return;
+    if (!animeData || !currentEpisode || isIncognitoEnabled()) return;
+    const anilistId = sourcesData?.anilistID || animeData.moreInfo.anilistId || null;
+    const finished = hasFinishedEpisode(progressSeconds, durationSeconds, completed);
     try {
       if (user) {
         // Use mutateAsync to avoid triggering re-renders during render
@@ -2922,7 +2946,7 @@ export default function WatchPage() {
           durationSeconds: durationSeconds,
           completed: !!completed,
           malId: sourcesData?.malID || animeData?.moreInfo.malId || null,
-          anilistId: sourcesData?.anilistID || animeData?.moreInfo.anilistId || null,
+          anilistId,
           isLastEpisode: !nextEpisode,
         }).catch(e => console.warn('Failed to save progress to DB:', e));
       }
@@ -2935,14 +2959,17 @@ export default function WatchPage() {
         episodeNumber: currentEpisode.number,
         progressSeconds: progressSeconds,
         durationSeconds: durationSeconds || 0,
+        completed: finished,
+        anilistId,
         serverName: currentServer?.serverName,
         category: category,
         languageCode: selectedLangCode || undefined, // Save WatchAnimeWorld language preference
       });
+      if (!user || finished) void queryClient.invalidateQueries({ queryKey: ['continue_watching'] });
     } catch (e) {
       console.warn('Failed to save progress:', e);
     }
-  }, [user, animeData, currentEpisode, animeId, decodedEpisodeId, updateWatchHistory, currentServer, category, selectedLangCode, torrentSessionId, nextEpisode?.number]);
+  }, [user, animeData, currentEpisode, animeId, decodedEpisodeId, updateWatchHistory, currentServer, category, selectedLangCode, torrentSessionId, nextEpisode, queryClient, sourcesData?.anilistID, sourcesData?.malID]);
 
   const handleEpisodeChange = (epId: string) => {
     if (failoverTimeoutRef.current !== null) {
@@ -3093,7 +3120,7 @@ export default function WatchPage() {
     player={isOfflineMode && isMobileApp && offlineSources[0]?.url ? <NativeTorrentPlayer mediaId={animeId} episodeId={decodedEpisodeId} url={offlineSources[0].url} streamKind="offline" title={animeData?.info.name || offlineManifest?.animeName} subtitles={offlineSubtitles} initialSeekSeconds={initialSeekSeconds} onProgressUpdate={handleProgressUpdate} onEpisodeEnd={handleEpisodeEnd} onBack={() => navigate(-1)} /> : activePlaybackSource?.url ? activePlaybackSource.isEmbed ? <EmbedPlayer url={activePlaybackSource.url} poster={animeData?.info.poster} onError={handleVideoError} /> : isMobileApp ? <NativeTorrentPlayer
       mimeType={activePlaybackSource.isM3U8 ? "application/x-mpegURL" : undefined} mediaId={animeId} episodeId={decodedEpisodeId} url={activePlaybackSource.url} headers={activePlaybackHeaders}
       streamKind={activePlaybackSource.sourceType === 'debrid' ? 'debrid' : activePlaybackSource.sourceType === 'torrent' ? 'torrent' : isOfflineMode ? 'offline' : 'hls'}
-      title={animeData?.info.name} poster={animeData?.info.poster} subtitles={normalizedSubtitles} preferredAudioLanguage={category === 'dub' ? 'en' : 'ja'}
+      title={animeData?.info.name} poster={animeData?.info.poster} subtitles={normalizedSubtitles} preferredAudioLanguage={sourceAudioLanguage || undefined}
       initialSeekSeconds={initialSeekSeconds} introWindow={sourceDataForPlayback?.intro || null} outroWindow={sourceDataForPlayback?.outro || null}
       torrentStats={activePlaybackSource.sourceType === 'torrent' ? torrentLiveStats : null} onProgressUpdate={handleProgressUpdate} onEpisodeEnd={handleEpisodeEnd}
       sources={visibleSources.map(source => ({ id: source.url, title: getSimpleSourceLabel(source, 'Server'), detail: [source.quality, source.language, source.sourceType, source.providerName].filter(Boolean).join(' · '), selected: activePlaybackSource?.url === source.url }))}
@@ -3106,13 +3133,14 @@ export default function WatchPage() {
   />;
 
   return (
-    <div className="min-h-screen bg-background text-foreground overflow-x-hidden">
-      <Background />
-      <Sidebar />
+    <div className={cn('min-h-screen bg-background text-foreground', !cinema && 'overflow-x-hidden')}>
+      {!cinema && <><Background /><Sidebar /></>}
 
-      <main className={watchMainClass(isDesktop)}>
+      <CinemaWatchPage active={cinema} desktop={isDesktop}
+        title={animeData?.info.name || offlineManifest?.animeName || torrentLiveStats?.name}
+        onBack={() => isOfflineMode ? navigate('/offline') : animeId ? navigate(`/anime/${encodeURIComponent(animeId)}`) : navigate(-1)}>
         {/* Header */}
-        <div className="flex items-center justify-between gap-2 mb-4 md:mb-6">
+        <div data-legacy-watch-header className="flex items-center justify-between gap-2 mb-4 md:mb-6">
           <div className="flex items-center gap-3">
             <button
               onClick={() => isOfflineMode ? navigate('/offline') : navigate(`/anime/${animeId}`)}
@@ -3143,15 +3171,16 @@ export default function WatchPage() {
         </div>
 
         {/* Main Content - Stack on mobile, grid on desktop */}
-        <div className={cn(
+        <FoldableWatchLayout className={cn(
           WATCH_GRID_CLASS,
+          cinema && 'cinema-watch-grid',
           !isGenericTorrent && "xl:grid xl:grid-cols-12"
         )}>
           {/* Video Player Column */}
-          <div className={watchPlayerColumnClass(isGenericTorrent)}>
+          <div data-cinema-player-column data-full-width={isGenericTorrent || undefined} className={watchPlayerColumnClass(isGenericTorrent)}>
             {/* Live torrent session state renders below the player (TorrentSessionPanel) */}
 
-            <div className={watchPlayerFrameClass(isMobileApp)}>
+            <div data-cinema-watch-frame className={watchPlayerFrameClass(isMobileApp)}>
 
               {/* Unreleased episode: schedule visibility only — never resolve or
                   play, so a fallback can never substitute another show's streams. */}
@@ -3211,7 +3240,7 @@ export default function WatchPage() {
                   title={animeData?.info.name}
                   poster={animeData?.info.poster}
                   subtitles={normalizedSubtitles}
-                  preferredAudioLanguage={category === 'dub' ? 'en' : 'ja'}
+                  preferredAudioLanguage={sourceAudioLanguage || undefined}
                   initialSeekSeconds={initialSeekSeconds}
                   introWindow={sourceDataForPlayback?.intro || null}
                   outroWindow={sourceDataForPlayback?.outro || null}
@@ -3339,7 +3368,7 @@ export default function WatchPage() {
             )}
 
             {/* Episode Info & Navigation */}
-            <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+            <div data-cinema-watch-details className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
               <div>
                 <h1 className="font-display text-lg md:text-2xl font-bold">
                   {isGenericTorrent
@@ -3399,7 +3428,7 @@ export default function WatchPage() {
             {/* Server & Category Selection - Hide in offline mode, generic torrent, or unreleased episode */}
             {!isOfflineMode && !isGenericTorrent && !isCurrentUnaired && !fetchingSources && !loadingSources && <ExtensionRequired kind="anime" hasContent={visibleSources.length > 0} />}
             {!isOfflineMode && !isGenericTorrent && !isCurrentUnaired && (
-              <GlassPanel className="p-4 md:p-5">
+              <GlassPanel data-cinema-source-panel className="p-4 md:p-5">
                 <div className="flex flex-col gap-4 md:gap-6">
                   {/* Category Toggle */}
                   <div className="space-y-2" data-tv-source-picker tabIndex={-1}>
@@ -3595,6 +3624,14 @@ export default function WatchPage() {
                         />
 
                         {/* Language Groups (Categorized External Sources) */}
+                        {missingPreferredAudio && !fetchingSources && !loadingSources && (
+                          <p role="status" className="text-xs text-muted-foreground">
+                            {uiI18n.t('player.audioLanguageUnavailable', { defaultValue: '{{language}} audio unavailable from the listed sources', language: mediaLanguageLabel(settings.audioLanguage, uiI18n.language) })}
+                            {settings.audioLanguage === 'pt-BR' && <Link className="ml-2 text-primary underline" to="/extensions?q=Anitube%20(PT-BR)">
+                              {uiI18n.t('player.browsePortugueseDubs', { defaultValue: 'Browse Brazilian Portuguese dubs' })}
+                            </Link>}
+                          </p>
+                        )}
                         <SourceLanguageTabs
                           sources={visibleSources.filter(
                             (src) =>
@@ -3775,8 +3812,23 @@ export default function WatchPage() {
           </div>
 
           {/* Sidebar - Episode List */}
-          {!isGenericTorrent && (
-            <div className="xl:col-span-3">
+          {!isGenericTorrent && (cinema ? (
+            <CinemaWatchEpisodes
+              episodes={(isOfflineMode ? (offlineManifest?.episodes ?? []).map((episode: { id: string; number: number; title?: string }) => ({
+                id: episode.id, number: episode.number, title: episode.title,
+              })) : (episodesData?.episodes ?? []).map(episode => ({
+                ...episode, id: episode.episodeId, unaired: isEpisodeUnaired(episode), filler: episode.isFiller,
+              })))}
+              selectedId={decodedEpisodeId}
+              poster={animeData?.info.poster}
+              onSelect={id => {
+                if (id === decodedEpisodeId) return;
+                if (isOfflineMode) navigate(`/watch/${encodeURIComponent(id)}?offline=true&path=${encodeURIComponent(offlinePath)}`);
+                else handleEpisodeChange(id);
+              }}
+            />
+          ) : (
+            <div className="foldable-watch-episodes xl:col-span-3">
               <GlassPanel className={WATCH_EPISODE_PANEL_CLASS}>
                 <div className="flex items-center gap-3 mb-3 md:mb-4">
                   <ListVideo className="w-5 h-5 text-primary" />
@@ -3898,21 +3950,21 @@ export default function WatchPage() {
                 </div>
               </GlassPanel>
             </div>
-          )}
+          ))}
 
           {/* Episode Comments - aligned with video column */}
-          <div className="xl:col-span-9">
+          <div data-cinema-watch-comments className="xl:col-span-9">
             <EpisodeComments
               animeId={animeId}
               episodeId={decodedEpisodeId}
               animeName={animeData?.info.name}
             />
           </div>
-        </div>
+        </FoldableWatchLayout>
 
-      </main >
+      </CinemaWatchPage>
 
-      {!isDesktop && <MobileNav />}
+      {!cinema && !isDesktop && <MobileNav />}
 
       {
         animeData && (

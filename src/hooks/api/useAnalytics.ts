@@ -3,6 +3,7 @@ import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
 import { analytics } from '@/core/analytics/AnalyticsService';
 import { getVisitorId, getVisitSessionId } from '@/lib/analyticsIdentity';
+import { isIncognitoEnabled } from '@/lib/incognito';
 
 // Check if we're online
 function isOnline(): boolean {
@@ -146,11 +147,12 @@ function readUtm(): { utm_source?: string; utm_medium?: string; utm_campaign?: s
 // Track page visit
 export async function trackPageVisit(pagePath: string, userId?: string): Promise<void> {
   // Skip tracking when offline
-  if (!isOnline()) return;
+  if (!isOnline() || isIncognitoEnabled()) return;
 
   try {
     const sessionId = getSessionId();
     const visitorInfo = await fetchVisitorInfo();
+    if (isIncognitoEnabled()) return;
     const referrer = (typeof document !== 'undefined' && document.referrer) || null;
     const utm = readUtm();
 

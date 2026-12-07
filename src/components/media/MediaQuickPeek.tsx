@@ -3,7 +3,7 @@ import { useUiTranslation } from '@/hooks/ui/useUiTranslation';
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { ReactNode } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import { BookMarked, Bookmark, BookOpen, Film, Check, Star, Loader2, RefreshCw } from "lucide-react";
+import { BookMarked, Bookmark, BookOpen, Film, Check, Star, Loader2, RefreshCw, Trash2 } from "lucide-react";
 import { PeekSheet } from "@/components/media/PeekSheet";
 import { getProxiedImageUrl } from "@/lib/api";
 import { splitRating } from "@/lib/mediaRating";
@@ -48,23 +48,26 @@ import {
 export function Peekable({
   media,
   children,
+  onRemoveHistory,
 }: {
   media: QuickPeekMedia | null;
   children: ReactNode;
+  onRemoveHistory?: QuickPeekMedia['onRemoveHistory'];
 }) {
   useUiTranslation();
+  const openPeek = () => {
+    if (media) openMediaQuickPeek(onRemoveHistory ? { ...media, onRemoveHistory } : media);
+  };
   const longPress = useLongPress({
-    onLongPress: () => {
-      if (media) openMediaQuickPeek(media);
-    },
+    onLongPress: openPeek,
     disabled: !media,
   });
   return (
-    <div data-quick-peek-trigger={media?.kind} className="contents" {...longPress} onContextMenuCapture={event => {
+    <div data-quick-peek-trigger={media?.kind} className={cn('contents', onRemoveHistory && 'select-none [-webkit-touch-callout:none]')} {...longPress} onContextMenuCapture={event => {
       if (!media) return;
       longPress.onContextMenu(event);
       if (!event.defaultPrevented) {
-        event.preventDefault(); event.stopPropagation(); openMediaQuickPeek(media);
+        event.preventDefault(); event.stopPropagation(); openPeek();
       }
     }}>
       {children}
@@ -86,6 +89,7 @@ export function MediaQuickPeekHost() {
   const open = peeked != null;
   // Retain the last media so the sheet can animate out on close.
   const [shown, setShown] = useState<QuickPeekMedia | null>(null);
+  const [removingHistory, setRemovingHistory] = useState(false);
   useEffect(() => {
     if (peeked) setShown(peeked);
   }, [peeked]);
@@ -235,6 +239,17 @@ export function MediaQuickPeekHost() {
   const actionLabel = uiI18n.t(detailsRoute ? 'quickView.openDetails' : /^https?:/i.test(media.routeTo)
     ? 'app.open_cf9b7706' : isAnime ? 'quickView.continueWatching' : 'quickView.continueReading');
 
+  const removeFromHistory = async () => {
+    const current = getMediaQuickPeekSnapshot();
+    if (removingHistory || !current?.onRemoveHistory) return;
+    setRemovingHistory(true);
+    try {
+      if (await current.onRemoveHistory() && getMediaQuickPeekSnapshot() === current) closeMediaQuickPeek();
+    } finally {
+      setRemovingHistory(false);
+    }
+  };
+
   const actions = (
     <div className="peek-actions border-t border-border bg-background px-5 py-4 md:px-6">
       <div className="flex gap-3">
@@ -252,6 +267,13 @@ export function MediaQuickPeekHost() {
           <span className="truncate">{actionLabel}</span>
         </button>
       </div>
+      {media.onRemoveHistory && (
+        <button type="button" onClick={removeFromHistory} disabled={removingHistory} aria-busy={removingHistory}
+          className="peek-action ui-button mt-3 flex min-h-11 w-full items-center justify-center gap-2 border border-border px-3 text-sm font-medium text-destructive hover:bg-destructive/10 disabled:opacity-60">
+          {removingHistory ? <Loader2 aria-hidden className="size-4 animate-spin" /> : <Trash2 aria-hidden className="size-4" />}
+          {uiI18n.t('quickView.removeFromHistory')}
+        </button>
+      )}
       {canSave && (saveLoading || saveMessage) && <p role="status" className={cn('mt-3 text-center text-xs', saveFailed ? 'text-destructive' : 'text-muted-foreground')}>
         {saveLoading ? uiI18n.t('app.updating_your_list_f716f24d') : saveMessage}
         {saveFailed && <button type="button" onClick={toggleSave} className="ml-2 min-h-8 rounded px-1 font-medium underline underline-offset-4">{uiI18n.t('app.retry_9f5cd8a2')}</button>}

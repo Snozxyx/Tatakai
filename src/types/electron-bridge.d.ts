@@ -22,6 +22,19 @@ export interface ElectronBackdropBridge {
   setSelection(input: { mode: ElectronBackdropMode; opacity?: number }): Promise<ElectronBackdropSelection & { success: boolean; error?: string }>;
 }
 
+export interface DownloadRecoveryState {
+  autoResume: boolean;
+  jobs: Array<{
+    id: string;
+    type: string;
+    title: string;
+    status: string;
+    error?: string;
+    chapterNumber?: number | null;
+    pageProgress?: { saved: number; total: number };
+  }>;
+}
+
 export interface ElectronBridge {
   backdrop?: ElectronBackdropBridge;
   branding?: import('@/lib/branding').BrandingBridge;
@@ -30,6 +43,7 @@ export interface ElectronBridge {
   pickExtensionPackage?: () => Promise<{ name: string; bytes: Uint8Array } | null>;
   translate?: import('@/core/translate/types').TranslationBridge;
   getPlatform?: () => Promise<string>;
+  setDesktopWallpaper?: (image: Uint8Array) => Promise<{ success: boolean; cancelled?: boolean; error?: string }>;
   persistTheme?: (payload: ElectronThemePersistPayload) => Promise<{ success?: boolean; error?: string }>;
   debridRequest?: (payload: {
     url: string;
@@ -45,8 +59,8 @@ export interface ElectronBridge {
     body?: string;
   }>;
   startDownload?: (payload: Record<string, unknown>) => Promise<{ success?: boolean; error?: string; status?: string }>;
-  getDownloadRecovery?: () => Promise<{ autoResume: boolean; jobs: Array<{ id: string; type: string; title: string; status: string; error?: string }> }>;
-  setDownloadAutoResume?: (enabled: boolean) => Promise<{ autoResume: boolean; jobs: Array<{ id: string; type: string; title: string; status: string; error?: string }> }>;
+  getDownloadRecovery?: () => Promise<DownloadRecoveryState>;
+  setDownloadAutoResume?: (enabled: boolean) => Promise<DownloadRecoveryState>;
   resumeInterruptedDownloads?: () => Promise<{ success: boolean; results: Array<{ id: string; success: boolean; error?: string }> }>;
   cancelDownload?: (params: { episodeId?: string; animePath?: string }) => Promise<{ success?: boolean }>;
   getDownloadsDir?: (customPath?: string) => Promise<string>;
@@ -111,6 +125,7 @@ export interface MangaDownloadProgress {
   jobId: string;
   anilistId: number;
   chapterKey: string;
+  /** Number of pages saved so far. */
   page: number;
   totalPages: number;
   percent: number;

@@ -28,6 +28,7 @@ import { getOfflineNovelChapters } from '@/core/download/novelOffline';
 import { useNovelReaderSettings, resolveFontStack } from '@/hooks/media/useNovelReaderSettings';
 import { useNovelDetail, useNovelChapters } from '@/hooks/api/useNovelData';
 import { useSaveNovelReadingProgress } from '@/hooks/user/useNovelReadlist';
+import { isIncognitoEnabled } from '@/lib/incognito';
 import { useAuth } from '@/contexts/AuthContext';
 import { Background } from '@/components/layout/Background';
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet';
@@ -47,7 +48,11 @@ import { toast } from 'sonner';
 import { ReaderSelectionComment } from '@/components/novel/ReaderSelectionComment';
 import type { CommentQuoteDraft } from '@/lib/commentQuotes';
 
+import { useAppThemePresentation } from '@/hooks/ui/useAppThemePresentation';
+import { CinemaLoading } from '@/themes/cinema/CinemaLoading';
+
 export default function NovelReaderPage() {
+  const cinema = useAppThemePresentation() === 'cinema';
   useUiTranslation();
   const navigate = useNavigate();
   const location = useLocation();
@@ -327,7 +332,7 @@ export default function NovelReaderPage() {
   const saveProgress = useSaveNovelReadingProgress();
   const savedRef = useRef('');
   useEffect(() => {
-    if (!user || !novelId || total === 0) return;
+    if (!user || !novelId || total === 0 || isIncognitoEnabled()) return;
     const key = `${chapterKey}|${provider}|${providerChapterId}`;
     if (savedRef.current === key) return;
     savedRef.current = key;
@@ -346,7 +351,7 @@ export default function NovelReaderPage() {
   }, [user, novelId, total, chapterKey, provider, providerChapterId]);
 
   useEffect(() => {
-    if (!user || !novelId || total === 0) return;
+    if (!user || !novelId || total === 0 || isIncognitoEnabled()) return;
     if (savedRef.current !== `${chapterKey}|${provider}|${providerChapterId}`) return;
     const t = setTimeout(() => {
       saveProgress.mutate({
@@ -639,7 +644,7 @@ export default function NovelReaderPage() {
             color: settings.textColour,
           }}
         >
-          {isLoading ? (
+          {isLoading && cinema ? <CinemaLoading label={uiI18n.t('app.loading_chapter_text_7c19bc32')} /> : isLoading ? (
             <div className="space-y-4 animate-pulse pt-6">
               {Array.from({ length: 8 }).map((_, i) => (
                 <div key={i} className="h-5 rounded bg-white/10" style={{ width: `${92 - (i % 3) * 12}%` }} />

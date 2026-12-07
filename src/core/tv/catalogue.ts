@@ -1,6 +1,6 @@
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { contentGraph } from '@/core/content/content-graph';
-import { toAnimeCard } from '@/core/content/types';
+import { toAnimeCard, toAnimeSearchCard } from '@/core/content/types';
 import { getPreferredTitleLanguage } from '@/lib/titleLanguage';
 import { useUiTranslation } from '@/hooks/ui/useUiTranslation';
 
@@ -18,7 +18,8 @@ export function useTVCatalogue(query: string, format?: string, showAdult = false
         : await contentGraph.getPopular(page, perPage);
       const raw = result.media;
       const cards = raw.filter(item => (showAdult || !item.isAdult) &&
-        (!format || (format === 'movie' ? item.format === 'MOVIE' : item.format === 'TV' || item.format === 'TV_SHORT'))).map(toAnimeCard);
+        (!format || (format === 'movie' ? item.format === 'MOVIE' : item.format === 'TV' || item.format === 'TV_SHORT')))
+        .map(item => toAnimeSearchCard(item, search));
       return {
         animes: cards,
         ids: raw.map(item => toAnimeCard(item).id),

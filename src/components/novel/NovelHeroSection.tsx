@@ -102,7 +102,7 @@ function ClassicNovelHeroSection({ spotlight, spotlights = [] }: NovelHeroSectio
         onTouchStart={onTouchStart}
         onTouchEnd={onTouchEnd}
       >
-        <div className="absolute inset-0 h-[400px] overflow-hidden">
+        <div data-spotlight-backdrop className="absolute inset-0 h-[400px] overflow-hidden">
           <img data-spotlight-art
             src={getHighQualityImage(spotlightPoster)}
             alt=""
@@ -239,10 +239,10 @@ function ClassicNovelHeroSection({ spotlight, spotlights = [] }: NovelHeroSectio
           )}
         </div>
 
-        <div
+        <div data-spotlight-graphic
           className={`col-span-7 relative transition-[opacity,transform,background-color] duration-700 ease-out ${isTransitioning ? "opacity-0" : "opacity-100"}`}
         >
-          <div className="relative aspect-[16/9] w-full rounded-[2.5rem] overflow-hidden group">
+          <div data-spotlight-art-frame className="relative aspect-[16/9] w-full rounded-[2.5rem] overflow-hidden group">
             <img data-spotlight-art
               src={getHighQualityImage(spotlightPoster)}
               alt={spotlightName}
@@ -254,7 +254,7 @@ function ClassicNovelHeroSection({ spotlight, spotlights = [] }: NovelHeroSectio
             <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-48 h-48 rounded-full bg-primary/20 blur-[100px] pointer-events-none mix-blend-screen" />
           </div>
 
-          <div className="absolute -right-6 -bottom-6 w-48 aspect-[3/4] rounded-2xl overflow-hidden shadow-2xl border-4 border-background rotate-[-6deg] group-hover:rotate-0 transition-transform duration-500">
+          <div data-spotlight-cover className="absolute -right-6 -bottom-6 w-48 aspect-[3/4] rounded-2xl overflow-hidden shadow-2xl border-4 border-background rotate-[-6deg] group-hover:rotate-0 transition-transform duration-500">
             <img data-spotlight-art
               src={getHighQualityImage(spotlightPoster)}
               alt={spotlightName}

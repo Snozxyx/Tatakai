@@ -232,7 +232,7 @@ export function SettingsModal() {
 
             {/* Scrollable body */}
             <div className="flex-1 min-w-0 overflow-x-hidden overflow-y-auto overscroll-contain custom-scrollbar p-4 sm:p-6">
-              <Suspense fallback={<div role="status" aria-busy="true" className="min-h-24" />}>
+              <Suspense fallback={<div role="status" aria-busy="true" className="flex min-h-24 items-center justify-center text-sm text-muted-foreground">Loading settings…</div>}>
                 <ActiveComponent section={section} />
               </Suspense>
 

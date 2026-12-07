@@ -5,6 +5,7 @@
  */
 
 import { resolveApiV3Base } from '@/lib/api/backendOrigin';
+import { isIncognitoEnabled, requireTrackerAccess } from '@/lib/incognito';
 import { getWebMalRedirectUri, isNativeOAuthApp, MAL_PROD_ORIGIN, MAL_REDIRECT_PATH } from '@/lib/desktopOAuth';
 
 const MAL_CLIENT_ID = import.meta.env.VITE_MAL_CLIENT_ID;
@@ -69,6 +70,7 @@ function assertSingleRedirectUri(redirectUri: string): string {
 }
 
 export function getMalAuthUrl(redirectUriOverride?: string, stateOverride?: string) {
+    requireTrackerAccess();
     if (!MAL_CLIENT_ID) {
         throw new Error('Missing VITE_MAL_CLIENT_ID');
     }
@@ -182,6 +184,7 @@ export function assertWebMalRedirectMatchesOrigin(redirectUri: string): void {
  * Calls TatakaiAPI to keep the client_secret secure.
  */
 export async function exchangeMalCode(code: string) {
+    requireTrackerAccess();
     const codeVerifier = localStorage.getItem('mal_code_verifier');
     if (!codeVerifier) {
         throw new Error('Missing code_verifier');
@@ -199,6 +202,7 @@ export async function exchangeMalCode(code: string) {
 
     console.debug('[MAL Auth] Calling TatakaiAPI exchange...');
 
+    requireTrackerAccess();
     const response = await fetch(`${resolveApiV3Base()}/sync/exchange`, {
         method: 'POST',
         headers: {
@@ -295,6 +299,7 @@ export async function updateMalAnimeStatus(
     score?: number,
     numWatchedEpisodes?: number
 ) {
+    if (isIncognitoEnabled()) return;
     console.log('[MAL Sync] INIT - Attempting sync for:', { animeIdOrMalId, status, score, numWatchedEpisodes });
 
     // Explicitly import supabase inside function to avoid circular deps if they exist
@@ -378,6 +383,7 @@ export async function updateMalAnimeStatus(
     console.log('[MAL Sync] REQ - Calling TatakaiAPI single-sync for malId:', malId);
 
     const { data: { session } } = await supabase.auth.getSession();
+    if (isIncognitoEnabled()) return;
     if (!session?.access_token) throw new Error('Not authenticated');
 
     const response = await fetch(`${resolveApiV3Base()}/sync/single-sync`, {
@@ -609,10 +615,12 @@ export async function updateMalMangaStatus(
     score?: number,
     numReadChapters?: number
 ) {
+    if (isIncognitoEnabled()) return;
     const { supabase } = await import('@/integrations/supabase/client');
     const malId = await resolveMalMangaId(mangaIdOrMalId);
 
     const { data: { session } } = await supabase.auth.getSession();
+    if (isIncognitoEnabled()) return;
     if (!session?.access_token) throw new Error('Not authenticated');
 
     const response = await fetch(`${resolveApiV3Base()}/sync/single-sync`, {
@@ -648,11 +656,13 @@ export async function updateMalMangaStatus(
  * Removes a manga from the user's MyAnimeList library.
  */
 export async function deleteMalMangaStatus(mangaIdOrMalId: string): Promise<void> {
+    if (isIncognitoEnabled()) return;
     const { supabase } = await import('@/integrations/supabase/client');
     const { data: { session } } = await supabase.auth.getSession();
     if (!session?.access_token) throw new Error('Not authenticated');
 
     const malId = await resolveMalMangaId(mangaIdOrMalId);
+    if (isIncognitoEnabled()) return;
     const functionUrl = getMalAuthFunctionUrl();
 
     const response = await fetch(functionUrl, {
@@ -678,6 +688,7 @@ export async function deleteMalMangaStatus(mangaIdOrMalId: string): Promise<void
  * Removes an anime from the user's MyAnimeList library.
  */
 export async function deleteMalAnimeStatus(animeIdOrMalId: string): Promise<void> {
+    if (isIncognitoEnabled()) return;
     const { supabase } = await import('@/integrations/supabase/client');
     const { data: { user } } = await supabase.auth.getUser();
     if (!user) throw new Error('Not authenticated');
@@ -707,6 +718,7 @@ export async function deleteMalAnimeStatus(animeIdOrMalId: string): Promise<void
 
     const functionUrl = getMalAuthFunctionUrl();
 
+    if (isIncognitoEnabled()) return;
     console.log('[MAL Sync] REQ - Calling Edge Function delete for malId:', malId);
 
     const response = await fetch(functionUrl, {

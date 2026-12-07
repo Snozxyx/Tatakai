@@ -6,14 +6,17 @@ import { useFollow } from '@/hooks/community/useFollow';
 import { useWatchStreaks } from '@/hooks/user/useWatchStreaks';
 import { useProfileWatchTime } from '@/hooks/user/useProfileWatchTime';
 import { DEFAULT_CUSTOM_THEME, type CustomProfileTheme } from '@/lib/profileTemplate';
+import { requestWithDeadline } from '@/lib/requestDeadline';
 import type { ProfileThemeData, ThemeMediaItem } from '@/components/profile/themes/types';
+
+export const customProfileThemeQueryKey = (viewerId?: string | null, ownerId?: string | null) => ['profile-custom-code', viewerId, ownerId] as const;
 
 export function useCustomProfileTheme(userId?: string | null, enabled = true) {
   const { user } = useAuth();
   return useQuery<CustomProfileTheme>({
-    queryKey: ['profile-custom-code', user?.id, userId], enabled: !!userId && enabled, staleTime: 30_000,
-    queryFn: async () => {
-      const { data, error } = await supabase.from('profile_custom_code' as never).select('version,theme_name,enabled,html,css').eq('user_id', userId!).maybeSingle();
+    queryKey: customProfileThemeQueryKey(user?.id, userId), enabled: !!userId && enabled, staleTime: 30_000,
+    queryFn: async ({ signal }) => {
+      const { data, error } = await requestWithDeadline(requestSignal => supabase.from('profile_custom_code' as never).select('version,theme_name,enabled,html,css').eq('user_id', userId!).abortSignal(requestSignal).maybeSingle(), signal);
       if (error) throw error;
       return (data as CustomProfileTheme | null) ?? DEFAULT_CUSTOM_THEME;
     },

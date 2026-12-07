@@ -1,4 +1,4 @@
-import { selectMediaTitle } from '@/lib/titleLanguage';
+import { selectMediaTitle, selectSearchTitle } from '@/lib/titleLanguage';
 /**
  * src/core/content/types.ts
  * Canonical types for the Tatakai Content Graph.
@@ -375,6 +375,11 @@ export function toAnimeCard(m: TatakaiMedia): AnimeCard {
 /** Explicit adapter name used during v6 migration tasks. */
 export function mediaToAnimeCard(m: TatakaiMedia): AnimeCard {
   return toAnimeCard(m);
+}
+
+export function toAnimeSearchCard(media: TatakaiMedia, query: string): AnimeCard {
+  const card = toAnimeCard(media);
+  return { ...card, name: selectSearchTitle(media, query, card.name) };
 }
 
 export function toSpotlightAnime(m: TatakaiMedia, rank: number): SpotlightAnime {

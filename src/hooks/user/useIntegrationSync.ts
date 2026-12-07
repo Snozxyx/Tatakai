@@ -17,6 +17,7 @@ import { useState, useCallback } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
 import { TATAKAI_API_URL } from '@/lib/api/api-client';
+import { isIncognitoEnabled } from '@/lib/incognito';
 
 export type Integration = 'mal' | 'anilist' | 'mangabaka';
 export type MediaType = 'anime' | 'manga' | 'novel';
@@ -58,7 +59,9 @@ const LAST_SYNC_KEY = (integration: string, mediaType: string) =>
 
 /** Build Authorization header from the current Supabase session. */
 async function getBearerHeader(): Promise<Record<string, string>> {
+  if (isIncognitoEnabled()) throw new Error(uiI18n.t('privacy.integrationsPaused'));
   const { data: { session } } = await supabase.auth.getSession();
+  if (isIncognitoEnabled()) throw new Error(uiI18n.t('privacy.integrationsPaused'));
   const token = session?.access_token;
   if (!token) throw new Error(uiI18n.t('app.not_authenticated_0c91acba'));
   return { Authorization: `Bearer ${token}` };

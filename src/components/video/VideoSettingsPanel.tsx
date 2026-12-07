@@ -31,6 +31,7 @@ import { useKeybinds } from '@/hooks/media/useKeybinds';
 import { setTranslationConfig } from '@/lib/translation/config';
 import { TRANSLATION_LANGUAGES } from '@/lib/translation/languages';
 import { useTranslationConfig } from '@/hooks/translation/useTranslationConfig';
+import { PILOT_MEDIA_LANGUAGES, mediaLanguageLabel, isSupplementalSubtitle } from '@/lib/mediaLanguage';
 import {
   KEYBIND_ACTIONS,
   formatKeyToken,
@@ -65,12 +66,13 @@ interface VideoSettingsPanelProps {
 }
 
 const DEFAULT_SUBTITLE_OPTIONS = [
-  { value: 'auto', get label() { return uiI18n.t('app.auto_c614ba7c'); } },
+  { value: 'auto', get label() { return uiI18n.t('player.followAppLanguage', { defaultValue: 'Follow app language' }); } },
   { value: 'english', get label() { return uiI18n.t('app.english_649df08a'); } },
   { value: 'spanish', get label() { return uiI18n.t('app.spanish_8df7f1b3'); } },
   { value: 'french', get label() { return uiI18n.t('app.french_44389f6a'); } },
   { value: 'german', get label() { return uiI18n.t('app.german_da91388c'); } },
   { value: 'portuguese', get label() { return uiI18n.t('app.portuguese_23882c57'); } },
+  ...PILOT_MEDIA_LANGUAGES.map(value => ({ value, get label() { return mediaLanguageLabel(value, uiI18n.language); } })),
   { value: 'japanese', get label() { return uiI18n.t('app.japanese_9239c22d'); } },
   { value: 'arabic', get label() { return uiI18n.t('app.arabic_af4f4762'); } },
   { value: 'hindi', get label() { return uiI18n.t('app.hindi_c9e6b253'); } },
@@ -160,7 +162,7 @@ function ToggleRow({
         <p className="text-sm text-foreground">{label}</p>
         {caption ? <p className="text-xs text-muted-foreground mt-0.5">{caption}</p> : null}
       </div>
-      <Switch checked={checked} onCheckedChange={onCheckedChange} />
+      <Switch aria-label={label} checked={checked} onCheckedChange={onCheckedChange} />
     </div>
   );
 }
@@ -423,6 +425,17 @@ function SettingsPanelBody({
               </div>
               <div className="space-y-2">
                 <ToggleRow
+                  label={uiI18n.t('player.autoMiniplayer')}
+                  caption={uiI18n.t('player.autoMiniplayerDescription')}
+                  checked={settings.autoMiniplayer}
+                  onCheckedChange={(checked) => updateSetting('autoMiniplayer', checked)}
+                />
+                <ToggleRow
+                  label={uiI18n.t('player.autoSystemPictureInPicture')}
+                  checked={settings.autoPictureInPicture}
+                  onCheckedChange={(checked) => updateSetting('autoPictureInPicture', checked)}
+                />
+                <ToggleRow
                   label={uiI18n.t('app.autoplay_95619b53')}
                   checked={settings.autoplay}
                   onCheckedChange={(checked) => updateSetting('autoplay', checked)}
@@ -542,6 +555,20 @@ function SettingsPanelBody({
         {/* ── Subtitles Tab ────────────────────────────── */}
         {activeTab === 'subtitles' && (
           <>
+            <section className="space-y-3">
+              <ToggleRow label="Override dialogue style" checked={settings.overrideDialogueStyle}
+                onCheckedChange={checked => updateSetting('overrideDialogueStyle', checked)} />
+              <ToggleRow label="Override font" checked={settings.overrideSubtitleFont}
+                onCheckedChange={checked => updateSetting('overrideSubtitleFont', checked)} />
+              {(settings.overrideDialogueStyle || settings.overrideSubtitleFont) && (
+                <label className="block space-y-1 text-sm">
+                  <span>ASS dialogue style</span>
+                  <input className="block h-10 w-full rounded-md border bg-background px-3"
+                    key={settings.assDialogueStyle} defaultValue={settings.assDialogueStyle} maxLength={80}
+                    onBlur={event => updateSetting('assDialogueStyle', event.target.value.trim() || 'Default')} />
+                </label>
+              )}
+            </section>
             {/* Live Preview — mirrors exactly how cues render during playback */}
             <section className="space-y-2">
               <div className="flex flex-wrap items-center gap-2">
@@ -599,11 +626,21 @@ function SettingsPanelBody({
             {(availableSubtitles || []).length > 0 && <section className="space-y-3">
               <h3 className="flex items-center gap-2 text-sm font-medium"><Subtitles className="h-4 w-4 text-primary" />{uiI18n.t('app.custom_amp_source_subtitles_17e949df')}{availableSubtitles!.length})</h3>
               <div className="max-h-64 space-y-1 overflow-y-auto">
-                {availableSubtitles!.map((option, index) => <button key={option.value} type="button"
-                  onClick={() => onSubtitleChange?.(option.value)}
-                  className={`${pill((currentSubtitle || settings.subtitleLanguage) === option.value)} w-full text-left`}>
-                  {option.label}{availableSubtitles!.filter(track => track.label === option.label).length > 1 ? uiI18n.t('app.i18n_value_0_92e4cd32', { value0: index + 1 }) : ''}
-                </button>)}
+                {(() => {
+                  const render = (option: NonNullable<VideoSettingsPanelProps['availableSubtitles']>[number]) =>
+                    <button key={option.value} type="button" onClick={() => onSubtitleChange?.(option.value)}
+                      className={`${pill((currentSubtitle || settings.subtitleLanguage) === option.value)} w-full text-left`}>
+                      {option.label}
+                    </button>;
+                  const extra = availableSubtitles!.filter(isSupplementalSubtitle);
+                  return <>
+                    {availableSubtitles!.filter(option => !isSupplementalSubtitle(option)).map(render)}
+                    {extra.length > 0 && <details className="space-y-1">
+                      <summary className="cursor-pointer py-1 text-sm text-muted-foreground">{uiI18n.t('player.moreSubtitleTracks', { defaultValue: 'More tracks' })}</summary>
+                      {extra.map(render)}
+                    </details>}
+                  </>;
+                })()}
               </div>
             </section>}
 
@@ -864,7 +901,9 @@ function SettingsPanelBody({
               <label htmlFor="preferred-audio-language" className="text-sm font-medium">Preferred audio language</label>
               <Select value={settings.audioLanguage} onValueChange={value => updateSetting('audioLanguage', value)}>
                 <SelectTrigger id="preferred-audio-language"><SelectValue /></SelectTrigger>
-                <SelectContent><SelectGroup>{[['auto', 'Automatic'], ['ja', 'Japanese'], ['en', 'English'], ['hi', 'Hindi'], ['fr', 'French'], ['es', 'Spanish'], ['de', 'German'], ['pt', 'Portuguese'], ['ar', 'Arabic'], ['ko', 'Korean'], ['zh', 'Chinese']].map(([value, label]) => <SelectItem key={value} value={value}>{label}</SelectItem>)}</SelectGroup></SelectContent>
+                <SelectContent><SelectGroup>{['auto', 'ja', 'en', 'hi', 'fr', 'es', 'de', 'pt', ...PILOT_MEDIA_LANGUAGES, 'ar', 'ko', 'zh', settings.audioLanguage]
+                  .filter((value, index, values) => values.indexOf(value) === index)
+                  .map(value => <SelectItem key={value} value={value}>{value === 'auto' ? uiI18n.t('app.auto_c614ba7c') : mediaLanguageLabel(value, uiI18n.language)}</SelectItem>)}</SelectGroup></SelectContent>
               </Select>
               <p className="text-xs text-muted-foreground">Applied when a stream provides matching audio tracks. Subtitle language is set in the Subtitles tab.</p>
             </section>

@@ -17,9 +17,10 @@ import {
   ResumeCardSkeleton,
 } from '@/components/shared/ResumeCard';
 import { useNovelReadlist } from '@/hooks/user/useNovelReadlist';
+import { useRemoveReadingHistory } from '@/hooks/user/useMangaReadlist';
 import { useAuth } from '@/contexts/AuthContext';
 import { getProxiedImageUrl } from '@/lib/api';
-import { Peekable } from '@/components/media/MediaQuickPeek';
+import { ResumeHistoryCard } from '@/components/shared/ResumeHistoryCard';
 import { peekFromNovel } from '@/components/media/quickPeekStore';
 
 const LIMIT = 6;
@@ -28,6 +29,7 @@ export function LastReadNovelSection() {
   useUiTranslation();
   const { user } = useAuth();
   const { data: readlist = [], isLoading } = useNovelReadlist();
+  const { mutateAsync: removeHistory } = useRemoveReadingHistory('novel');
 
   const continueRows = useMemo(
     () =>
@@ -91,14 +93,17 @@ export function LastReadNovelSection() {
             const resumeHref = `/novel/read/${item.manga_id}?${resumeParams.toString()}`;
 
             return (
-              <Peekable
-                key={item.id}
+              <ResumeHistoryCard
+                key={item.manga_id}
+                title={item.manga_title}
+                onRemove={() => removeHistory(item.manga_id)}
                 media={peekFromNovel(
                   { id: item.manga_id, name: item.manga_title, poster: item.manga_poster },
                   `/novel/${item.manga_id}`,
                 )}
               >
               <ResumeCard
+                className="pr-12"
                 href={resumeHref}
                 titleHref={`/novel/${item.manga_id}`}
                 poster={item.manga_poster ? getProxiedImageUrl(item.manga_poster) : undefined}
@@ -125,7 +130,7 @@ export function LastReadNovelSection() {
                 overlayIcon={BookOpen}
                 fallbackIcon={BookMarked}
               />
-              </Peekable>
+              </ResumeHistoryCard>
             );
           })}
         </div>

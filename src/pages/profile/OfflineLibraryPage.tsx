@@ -31,7 +31,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { getLanguageLabel } from '@/core/download/language-resolver';
 import { getKnownServerOptions } from '@/lib/serverNames';
 import type { DownloadHistoryEntry } from '@/core/db/tatakai-db';
-import type { OfflineMangaSeries } from '@/types/electron-bridge';
+import type { DownloadRecoveryState, OfflineMangaSeries } from '@/types/electron-bridge';
 import type { OfflineNovel } from '@/core/db/tatakai-db';
 import { observeOfflineNovels, removeOfflineNovelSeries } from '@/core/download/novelOffline';
 
@@ -141,7 +141,7 @@ export default function OfflineLibraryPage() {
   const [downloadPath, setDownloadPath] = useState<string | null>(null);
   const [mangaSeries, setMangaSeries] = useState<OfflineMangaSeries[]>([]);
   const [novelRows, setNovelRows] = useState<OfflineNovel[]>([]);
-  const [recoveryState, setRecoveryState] = useState<{ autoResume: boolean; jobs: { id: string; type: string; title: string }[] }>({ autoResume: false, jobs: [] });
+  const [recoveryState, setRecoveryState] = useState<DownloadRecoveryState>({ autoResume: false, jobs: [] });
   const [resuming, setResuming] = useState(false);
 
   // ── History state ──────────────────────────────────────────────────────────
@@ -159,15 +159,21 @@ export default function OfflineLibraryPage() {
   const { downloadStates = {}, cancelDownload } = useDownload();
   const { downloadStates: mangaDownloadStates, cancelChapter, enqueueChapter } = useMangaDownload();
   const confirm = useConfirm();
+  const bridge = typeof window === 'undefined' ? undefined : window.electron;
+  const { getDownloadRecovery, resumeInterruptedDownloads } = bridge ?? {};
   useEffect(() => {
-    const bridge = (window as any).electron;
-    if (!isDesktopApp || !bridge?.getDownloadRecovery) return;
+    if (!isDesktopApp || !getDownloadRecovery) return;
     let cancelled = false;
-    const refresh = () => bridge.getDownloadRecovery().then((value: typeof recoveryState) => { if (!cancelled) setRecoveryState(value); }).catch(() => {});
+    const refresh = () => getDownloadRecovery().then(value => { if (!cancelled) setRecoveryState(value); }).catch(() => {});
     void refresh();
     const timer = window.setInterval(refresh, 5000);
-    return () => { cancelled = true; window.clearInterval(timer); };
-  }, [isDesktopApp]);
+    window.addEventListener('tatakai:offline-manga-updated', refresh);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+      window.removeEventListener('tatakai:offline-manga-updated', refresh);
+    };
+  }, [isDesktopApp, getDownloadRecovery]);
 
   // Read tab from URL on mount
   useEffect(() => {
@@ -552,17 +558,29 @@ export default function OfflineLibraryPage() {
           </div>}
         </div>
 
-        {/* Search bar */}
-        {activeTab === 'library' && isDesktopApp && recoveryState.jobs.length > 0 && (window as any).electron?.getDownloadRecovery && (
-          <GlassPanel className="p-4 flex flex-wrap items-center justify-between gap-4">
-            <p className="text-sm text-muted-foreground">{uiI18n.t('app.continue_interrupted_anime_and_manga_downloads_f_1e0acfa5')}</p>
-            <Button variant="outline" size="sm" disabled={resuming || recoveryState.jobs.length === 0} onClick={async () => {
+        {activeTab === 'library' && isDesktopApp && recoveryState.jobs.length > 0 && getDownloadRecovery && resumeInterruptedDownloads && (
+          <GlassPanel className="p-4 flex flex-wrap items-start justify-between gap-4">
+            <div className="min-w-0">
+              <p className="text-sm text-muted-foreground">{uiI18n.t('app.continue_interrupted_anime_and_manga_downloads_f_1e0acfa5')}</p>
+              <ul className="mt-2 max-h-32 overflow-y-auto space-y-1 text-sm">
+                {recoveryState.jobs.map(job => (
+                  <li key={job.id} className="break-words">
+                    {job.title}
+                    {job.chapterNumber != null && ` · ${uiI18n.t('app.ch_i18n_value_0_4d827531', { value0: job.chapterNumber })}`}
+                    {job.pageProgress && (
+                      <span className="text-muted-foreground"> · {uiI18n.t('download.recoveryPagesSaved', job.pageProgress)}</span>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </div>
+            <Button variant="outline" size="sm" disabled={resuming} onClick={async () => {
               setResuming(true);
               try {
-                const result = await (window as any).electron.resumeInterruptedDownloads();
-                setRecoveryState(await (window as any).electron.getDownloadRecovery());
+                const result = await resumeInterruptedDownloads();
+                setRecoveryState(await getDownloadRecovery());
                 if (!result.success) toast.error(uiI18n.t('app.some_downloads_could_not_resume_try_again_after__106a10e2'));
-                else toast.success(uiI18n.t('app.interrupted_downloads_resumed_e79c8101'));
+                else if (result.results.length > 0) toast.success(uiI18n.t('app.interrupted_downloads_resumed_e79c8101'));
               } catch { toast.error(uiI18n.t('app.could_not_resume_downloads_24c7e51f')); }
               finally { setResuming(false); }
             }} className="gap-2">
@@ -570,6 +588,7 @@ export default function OfflineLibraryPage() {
             </Button>
           </GlassPanel>
         )}
+        {/* Search bar */}
         {activeTab === 'library' && <div className="flex flex-col md:flex-row md:items-center gap-4">
           <div className="relative group flex-1 max-w-md">
             <Search className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-muted-foreground group-focus-within:text-primary transition-colors" />

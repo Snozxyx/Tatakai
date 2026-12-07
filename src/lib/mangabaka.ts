@@ -19,6 +19,7 @@
  */
 
 import { resolveApiV3Base } from '@/lib/api/backendOrigin';
+import { isIncognitoEnabled, requireTrackerAccess } from '@/lib/incognito';
 import {
   getWebMangabakaRedirectUri,
   isNativeOAuthApp,
@@ -94,6 +95,7 @@ export async function getMangaBakaAuthUrl(
   redirectUriOverride?: string,
   stateOverride?: string,
 ): Promise<string> {
+  requireTrackerAccess();
   if (!MANGABAKA_CLIENT_ID) {
     throw new Error('Missing VITE_MANGABAKA_CLIENT_ID');
   }
@@ -259,6 +261,7 @@ async function readJson<T>(res: Response): Promise<T> {
  * The verifier is optional (S256 fallback when crypto.subtle was missing).
  */
 export async function exchangeMangaBakaCode(code: string) {
+  requireTrackerAccess();
   const codeVerifier = (() => {
     try {
       return localStorage.getItem(MANGABAKA_VERIFIER_STORAGE_KEY);
@@ -275,10 +278,12 @@ export async function exchangeMangaBakaCode(code: string) {
     redirectUri = getWebMangabakaRedirectUri();
   }
 
+  const headers = await getBearerHeader();
+  requireTrackerAccess();
   const response = await fetch(`${resolveApiV3Base()}/sync/exchange`, {
     method: 'POST',
     headers: {
-      ...(await getBearerHeader()),
+      ...headers,
       'Content-Type': 'application/json',
     },
     body: JSON.stringify({
@@ -392,12 +397,12 @@ export async function pushMangaProgressViaServer(input: {
   chapter?: number | null;
 }): Promise<boolean> {
   try {
-    if (!isMangaBakaConnectedCached()) return false;
+    if (isIncognitoEnabled() || !isMangaBakaConnectedCached()) return false;
     const { supabase } = await import('@/integrations/supabase/client');
     const {
       data: { session },
     } = await supabase.auth.getSession();
-    if (!session?.access_token) return false;
+    if (!session?.access_token || isIncognitoEnabled()) return false;
     const res = await fetch(`${resolveApiV3Base()}/sync/single-sync`, {
       method: 'POST',
       headers: {

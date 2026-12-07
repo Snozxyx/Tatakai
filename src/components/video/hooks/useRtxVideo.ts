@@ -12,12 +12,15 @@ export function useRtxVideo(videoRef: RefObject<HTMLVideoElement>, enabled: bool
     const bridge: RtxVideoBridge | undefined = window.electron?.rtxVideo;
     let disposed = false, stopped = false, session: string | undefined, generation = 0, inFlight = false, callback = 0;
     let pixels = new Uint8Array(0), lastFrameTime = 0, interval = 1000 / 24, skipped = 0;
+    let maxOutputHeight = 1080;
+    let engineName = 'RTX Video';
+    let amfBenchmark = false;
     const budget = new RtxFrameBudget(quality);
     let lastReported = '', lastReportTime = 0;
     const report = (message: string) => {
       if (disposed) return;
       const now = performance.now();
-      if (message.startsWith('RTX Video ·') && lastReported.startsWith('RTX Video ·') && now - lastReportTime < 1000) return;
+      if (message.startsWith(engineName + ' ·') && lastReported.startsWith(engineName + ' ·') && now - lastReportTime < 1000) return;
       lastReported = message; lastReportTime = now;
       setStatus(message);
       window.dispatchEvent(new CustomEvent('tatakai-video-enhancement-status', { detail: message }));
@@ -54,10 +57,16 @@ export function useRtxVideo(videoRef: RefObject<HTMLVideoElement>, enabled: bool
         const action = budget.record(performance.now() - started, interval);
         if (action === 'disable') { fail('RTX processing cannot keep up with this video. Try Anime4K Light.'); return; }
         if (action === 'lower') {
-          await bridge.configure(session, { quality: budget.quality, maxOutputHeight: 1080 });
+          await bridge.configure(session, { quality: budget.quality, maxOutputHeight });
           report(`RTX Video · ${budget.quality} · ${result.width} × ${result.height}. Quality reduced to keep playback smooth.`);
         } else if (Number(canvas.dataset.rtxPresentedTimestamp) !== timestamp) report('Showing original while RTX Video catches up.');
-        else report(`RTX Video · ${budget.quality} · ${result.width} × ${result.height} · ${result.processingMs.toFixed(1)} ms · ${skipped} skipped${result.gpuMemoryBytes ? ` · ${Math.round(result.gpuMemoryBytes / 1024 / 1024)} MB GPU` : ''}`);
+        else report(`${engineName} · ${budget.quality} · ${result.width} × ${result.height} · ${result.processingMs.toFixed(1)} ms · ${skipped} skipped${result.gpuMemoryBytes ? ` · ${Math.round(result.gpuMemoryBytes / 1024 / 1024)} MB GPU` : ''}`);
+        if (amfBenchmark) {
+          window.dispatchEvent(new CustomEvent('tatakai-amf-benchmark-frame', { detail: {
+            processingMs: result.processingMs, elapsedMs: performance.now() - started,
+            interval, skipped, playback: video.getVideoPlaybackQuality?.(),
+          } }));
+        }
       } catch (error) {
         if (!disposed && !stopped && submittedGeneration === generation) fail(error instanceof DOMException && error.name === 'SecurityError' ? 'This source blocks frame access. Choose another source or turn enhancement off.' : error instanceof Error ? error.message : 'RTX enhancement failed.');
       } finally { frame?.close(); inFlight = false; }
@@ -84,7 +93,10 @@ export function useRtxVideo(videoRef: RefObject<HTMLVideoElement>, enabled: bool
         if (disposed) return;
         if (!capability.available) { fail(capability.reason); return; }
         if (typeof VideoFrame === 'undefined' || typeof video.requestVideoFrameCallback !== 'function') { fail('This runtime cannot capture decoded frames.'); return; }
-        const started = await bridge.start({ quality, maxOutputHeight: 1080 });
+        maxOutputHeight = capability.maxOutputHeight;
+        amfBenchmark = capability.engine === 'amd-amf';
+        if (amfBenchmark) engineName = 'AMD AMF benchmark';
+        const started = await bridge.start({ quality, maxOutputHeight });
         if (disposed) { void bridge.stop(started.session).catch(() => {}); return; }
         session = started.session; target(); schedule(); void submit(video.currentTime);
       } catch (error) { if (!disposed) fail(error instanceof Error ? error.message : 'RTX Video could not start.'); }

@@ -33,6 +33,10 @@ import {
 import { cn } from "@/lib/utils";
 import { ANILIST_GRAPHQL_ENDPOINT } from "@/lib/api/backendOrigin";
 import { triggerHaptic } from "@/lib/haptics";
+import { useAppThemePresentation } from '@/hooks/ui/useAppThemePresentation';
+import { useCinemaNavigation } from '@/themes/cinema/navigationContext';
+import { rememberSearch } from '@/lib/searchHistory';
+import { ThemedSelect } from '@/components/ui/themed-select';
 
 // ── Image search helpers ──────────────────────────────────────────────────────
 
@@ -101,6 +105,8 @@ export interface HeaderProps {
 
 export function Header({ providerSearch, providerControls, alignWithPage = false }: HeaderProps = {}) {
   useUiTranslation();
+  const morpher = useAppThemePresentation() === 'morpher';
+  const cinema = useCinemaNavigation();
   const { t } = useTranslation();
   const refreshed = useMobileAppearance();
   const [searchQuery, setSearchQuery] = useState("");
@@ -124,6 +130,7 @@ export function Header({ providerSearch, providerControls, alignWithPage = false
 
   // Image search state
   const [showImageSearch, setShowImageSearch] = useState(false);
+  useEffect(() => { if ((morpher || cinema) && location.pathname === '/image-search') setShowImageSearch(true); }, [morpher, cinema, location.key]);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [imageResults, setImageResults] = useState<any[] | null>(null);
@@ -156,12 +163,7 @@ export function Header({ providerSearch, providerControls, alignWithPage = false
       return;
     }
     if (!trimmed) return;
-    try {
-      const raw = localStorage.getItem("tatakai_search_history");
-      let searches: string[] = raw ? JSON.parse(raw) : [];
-      searches = [trimmed, ...searches.filter((s) => s !== trimmed)].slice(0, 20);
-      localStorage.setItem("tatakai_search_history", JSON.stringify(searches));
-    } catch {}
+    rememberSearch(trimmed);
     setShowSuggestions(false);
     const kind = catalogPath.startsWith('/manga') ? 'manga' : catalogPath.startsWith('/novel') ? 'novel' : new URLSearchParams(location.search).get('kind') || 'anime';
     navigate(contentModePath(`/search?q=${encodeURIComponent(trimmed)}${adultNavigation ? '&type=' + kind : ''}`));
@@ -302,6 +304,7 @@ export function Header({ providerSearch, providerControls, alignWithPage = false
 
   return (
     <>
+      {!morpher && !cinema && <>
       <header data-mobile-header data-content-mode={getAdultMode()} className={cn(refreshed ? 'block' : 'md:hidden', "sticky z-50 border-b border-white/[0.06] bg-background/85 backdrop-blur-xl", hasSolidTitlebar ? "top-8" : "top-0")}>
         <div className="pt-[env(safe-area-inset-top)]">
         <div className="relative flex h-14 items-center justify-between px-3">
@@ -535,6 +538,22 @@ export function Header({ providerSearch, providerControls, alignWithPage = false
         </div>
       </div>
 
+      </header>
+      </>}
+      {(morpher || (cinema && (providerSearch || providerControls || location.pathname === '/image-search'))) && <div className={cinema ? 'cinema-context-controls' : 'morpher-context-controls'} data-morpher-context={morpher || undefined}>
+        {providerControls || <ThemedSelect aria-label={t('migration.jumpCatalog')} value={catalog} onChange={event => goCatalog(event.target.value === 'anime' ? '/browse' : event.target.value === 'manga' ? '/manga' : '/novel')}>
+          <option value="anime">{uiI18n.t('app.anime_f1b32a19')}</option>
+          <option value="manga">{uiI18n.t('app.manga_87db0f99')}</option>
+          <option value="novel">{t('nav.novels')}</option>
+        </ThemedSelect>}
+        {providerSearch && providerSearch.supportsSearch !== false && <form onSubmit={handleSearch} className="morpher-provider-search">
+          <Search className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+          <input value={searchQuery} onChange={event => setSearchQuery(event.target.value)} aria-label="Search provider" placeholder={`Search ${providerSearch.name}`} />
+          {searchQuery && <button type="button" className="morpher-icon-button" aria-label={t('discover.clearSearch')} onClick={() => { setSearchQuery(''); providerSearch.onSearch(''); }}><X /></button>}
+          <button type="submit" className="text-sm font-medium text-primary">{t('nav.search')}</button>
+        </form>}
+        {!providerSearch && <button type="button" className="morpher-icon-button" onClick={() => setShowImageSearch(true)} aria-label={t('header.searchByImage')}><Camera aria-hidden="true" /></button>}
+      </div>}
       {/* ── Image Search Dialog ─────────────────────────────────────────────── */}
       <Dialog open={showImageSearch} onOpenChange={(open) => {
         setShowImageSearch(open);
@@ -714,7 +733,6 @@ export function Header({ providerSearch, providerControls, alignWithPage = false
           </div>
         </DialogContent>
       </Dialog>
-      </header>
     </>
   );
 }

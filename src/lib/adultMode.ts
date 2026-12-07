@@ -55,18 +55,35 @@ export function contentModePath(
 ): string {
   const suffix = path.match(/[?#].*$/)?.[0] || "";
   if(suffix) return contentModePath(path.slice(0,-suffix.length),target)+suffix;
+  if (target === "sfw" && /^\/adult\/?$/.test(path)) return "/browse";
   if (target === "sfw")
     return path
       .replace(/^\/adult\/anime(?=\/|$)/, "/anime")
       .replace(/^\/adult(?=\/)/, "")
-      .replace(/^\/anime$/, "/browse")
-      .replace(/^\/gallery$/, "/manga");
-  if (path.startsWith("/adult/")) return path;
-  if (path === "/" || path === '/browse') return "/adult/anime";
-  return /^\/(anime|manga|novel|search|trending|watch|genre)(\/|$)/.test(path)
-    ? "/adult" + path
-    : path;
+      .replace(/^\/anime\/?$/, "/browse")
+      .replace(/^\/gallery\/?$/, "/manga");
+  const normalized = path.replace(/\/+$/, "") || "/";
+  if (normalized.startsWith("/adult/")) return path;
+  if (["/", "/browse", "/anime", "/adult"].includes(normalized)) return "/adult/anime";
+  const catalog = /^\/(?:anime\/[^/]+|watch\/[^/]+|search(?:\/discovery)?|trending|genre(?:\/[^/]+)?|(?:manga|novel)(?:\/[^/]+|\/(?:read|genre)\/[^/]+)?)$/;
+  return normalized !== "/novel/comingsoon" && catalog.test(normalized) ? "/adult" + normalized : path;
 }
+
+/** Known SFW titles can reopen directly. Other title routes exit to their catalog. */
+export function sfwExitPath(path: string, stayOnTitle = false): string {
+  const pathname = path.split(/[?#]/, 1)[0].replace(/\/+$/, "") || "/";
+  if (!/^\/adult(?:\/|$)/.test(pathname) && !pathname.startsWith("/x/")) return path;
+  if (stayOnTitle && /^\/adult\/(?:anime|watch|manga|novel)\/(?:read\/)?[^/]+$/.test(pathname)) {
+    return contentModePath(path, "sfw");
+  }
+  if (/^\/adult\/(?:anime|watch)\//.test(pathname) || pathname === "/adult" || pathname.startsWith("/x/")) return "/browse";
+  if (/^\/adult\/(?:manga|novel)\/(?!discover$|genre(?:\/|$))/.test(pathname)) {
+    return pathname.startsWith("/adult/novel") ? "/novel" : "/manga";
+  }
+  if (/^\/adult\/(?:anime|manga|novel|trending|gallery|search|genre)(?:\/|$)/.test(pathname)) return contentModePath(path, "sfw");
+  return "/browse";
+}
+
 let installed = false;
 /** Scope the decorator to Tatakai catalog URLs; never attach these headers to providers. */
 export function installContentModeFetch() {

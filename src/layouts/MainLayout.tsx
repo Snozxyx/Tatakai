@@ -3,6 +3,8 @@ import { contentModePath } from '@/lib/adultMode';
 import { ChatDockProvider } from '@/contexts/ChatDockContext';
 import { ChatDock } from '@/components/community/messages/ChatDock';
 import { useSocialPresencePublisher } from '@/hooks/community/useSocialActivity';
+import { useIncognito } from '@/hooks/user/useIncognito';
+import { clearDiscordRpc } from '@/lib/discordRpc';
 import { ReviewPopup } from '@/components/ui/ReviewPopup';
 import { useDeveloperMode } from '@/hooks/ui/useDeveloperMode';
 import { useProfilePresentation } from '@/contexts/ProfilePresentationContext';
@@ -25,6 +27,14 @@ import { useOnline } from "@/hooks/ui/useOnline";
 import { Toaster } from "@/components/ui/toaster";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { Sidebar } from '@/components/layout/Sidebar';
+import { CommunitySidebar } from '@/components/community/feed/CommunitySidebar';
+import { communitySection } from '@/lib/communityNavigation';
+import { MorpherChrome } from '@/components/layout/MorpherChrome';
+import { useAppThemePresentation } from '@/hooks/ui/useAppThemePresentation';
+import { showCinemaChrome } from '@/lib/appThemePresentation';
+import { CinemaChrome } from '@/themes/cinema/CinemaChrome';
+import { CinemaNavigationContext } from '@/themes/cinema/navigationContext';
+import { showMorpherChrome } from '@/lib/appThemePresentation';
 import { Footer } from "@/components/layout/Footer";
 import { Background } from '@/components/layout/Background';
 import { TitleBar } from "@/components/layout/TitleBar";
@@ -72,13 +82,19 @@ const MainLayout = ({ children }: { children: React.ReactNode }) => {
   const [settingsReady, setSettingsReady] = useState(false);
   useEffect(() => { if (settingsOpen) setSettingsReady(true); }, [settingsOpen]);
   useTheme();
+  const presentation = useAppThemePresentation();
+  const morpher = presentation === 'morpher';
   const { enabled: isDeveloperMode } = useDeveloperMode();
   useMobileUpdateOrchestrator();
   const [deferredStartupReady, setDeferredStartupReady] = useState(false);
-  usePageTracking(deferredStartupReady);
+  const incognito = useIncognito();
+  usePageTracking(deferredStartupReady && !incognito);
   useClientPresence(deferredStartupReady);
-  useSocialPresencePublisher(deferredStartupReady);
-  useEngagementTracking(deferredStartupReady);
+  useSocialPresencePublisher(deferredStartupReady && !incognito);
+  useEngagementTracking(deferredStartupReady && !incognito);
+  useEffect(() => {
+    if (incognito) clearDiscordRpc();
+  }, [incognito]);
   useActiveSession(deferredStartupReady);
   const restoredTorrentSessionsRef = useRef(false);
   const navigate = useNavigate();
@@ -167,20 +183,19 @@ const MainLayout = ({ children }: { children: React.ReactNode }) => {
   }, [deferredStartupReady, isDesktopApp]);
 
   const online = useOnline();
-  const hideSidebarPages = ['/', '/welcome', '/download', '/downloads', '/auth', '/onboarding', '/setup', '/maintenance', '/banned', '/error', '/smarttv', '/manga/read', '/novel/read', '/translate'];
+  const hideSidebarPages = ['/wrapped', '/stats', '/', '/welcome', '/download', '/downloads', '/auth', '/onboarding', '/setup', '/maintenance', '/banned', '/error', '/smarttv', '/manga/read', '/novel/read', '/translate'];
   const layoutPath = contentModePath(location.pathname, 'sfw');
+  const isWrappedPage = layoutPath === '/stats' || layoutPath === '/wrapped' || layoutPath.startsWith('/wrapped/');
   const isHiddenPage = hideSidebarPages.some(page => page === '/' ? layoutPath === '/' : layoutPath.startsWith(page));
-  // The community feed ships its own X-style CommunitySidebar, so suppress the
-  // global Sidebar there. The single-post /community/forum/:id view and the
-  // space page /community/c/:slug now share that layout too, so they render
-  // their own CommunitySidebar and must not double up with the global nav.
-  const isCommunityFeed = location.pathname === '/community'
-    || location.pathname.startsWith('/community/forum/')
-    || /^\/community\/c\/[^/]+/.test(location.pathname);
+  // The layout owns one rail across the community feed and its tools, including
+  // detail routes. Pages must not mount a second rail when navigation changes.
+  const isCommunityPage = communitySection(location.pathname) !== null;
   // Phone widths get the bottom nav instead (Sidebar is `hidden md:flex`, MobileNav is `md:hidden`).
   // The native-shell check is intentionally absent: a Capacitor tablet should still get the
   // floating sidebar rather than a stretched bottom bar.
-  const showSidebar = !fullPageProfile && !isMobile && !isHiddenPage && !isCommunityFeed && online;
+  const cinema = presentation === 'cinema' && !isWrappedPage && !fullPageProfile && showCinemaChrome(location.pathname, isNative);
+  const showSidebar = !cinema && !morpher && !fullPageProfile && !isMobile && !isHiddenPage && online;
+  const morpherChrome = morpher && !isWrappedPage && !fullPageProfile && showMorpherChrome(location.pathname);
 
   useEffect(() => {
     if (isNative) document.body.classList.add('native-app');
@@ -251,16 +266,21 @@ const MainLayout = ({ children }: { children: React.ReactNode }) => {
   }, [isDesktopApp]);
 
   return (
+    <CinemaNavigationContext.Provider value={cinema}>
     <ConfirmProvider>
     <ChatDockProvider>
     <CommunityRulesGateProvider>
     <IdleReclaimProvider />
     <div
       data-main-layout
+      data-cinema-shell={cinema || undefined}
+      data-profile-world={fullPageProfile ? 'true' : undefined}
+      data-morpher-immersive={morpher ? String(!morpherChrome) : undefined}
       data-has-sidebar={showSidebar}
       style={{ '--desktop-content-height': isDesktopApp && !titlebarHidden && !isMac ? 'calc(100dvh - 2rem)' : '100dvh' } as React.CSSProperties}
       className={cn(
         "min-h-screen relative flex flex-col",
+        morpher && 'morpher-shell',
         !fullPageProfile && "transition-[padding] duration-300",
         showSidebar && online && "md:pl-[var(--sidebar-width)]",
         // macOS keeps only a transparent drag overlay (native traffic lights),
@@ -275,7 +295,7 @@ const MainLayout = ({ children }: { children: React.ReactNode }) => {
       <OfflineBanner />
       <MobileBackHandler />
       <MobilePullToRefresh />
-      {!/^\/(watch|manga\/read|novel\/read|auth|welcome|setup|onboarding|integration)(\/|$)/.test(layoutPath) && <ReviewPopup />}
+      {!/^\/(wrapped|stats|watch|manga\/read|novel\/read|auth|welcome|setup|onboarding|integration)(\/|$)/.test(layoutPath) && <ReviewPopup />}
       {/* Rendered OUTSIDE OfflineGate: the titlebar (drag region + window
           controls) must stay visible even when NoInternetPage takes over the
           viewport, otherwise the desktop window can't be moved or closed. */}
@@ -283,15 +303,17 @@ const MainLayout = ({ children }: { children: React.ReactNode }) => {
       <OfflineGate>
           <>
             {isDeveloperMode && <DevConsole />}
-            {showSidebar && <Background />}
-            {showSidebar && <Sidebar />}
-            <V6AnnouncementPopup />
-            <UpdateChangelogSheet />
+            {showSidebar && !isCommunityPage && <Background />}
+            {showSidebar && (isCommunityPage ? <CommunitySidebar /> : <Sidebar />)}
+            {morpherChrome && <MorpherChrome />}
+            {cinema && <CinemaChrome />}
+            {!isWrappedPage && <V6AnnouncementPopup />}
+            {!isWrappedPage && <UpdateChangelogSheet />}
             <BadgeReward />
             <GlobalListeners />
             <EasterEggs />
             <CelebrationHost />
-            {deferredStartupReady && <PopupDisplay />}
+            {deferredStartupReady && !isWrappedPage && <PopupDisplay />}
             <LogViewer />
             <DeepLinkHandler />
             <MobileDeepLinkBridge />
@@ -321,10 +343,11 @@ const MainLayout = ({ children }: { children: React.ReactNode }) => {
           </>
       </OfflineGate>
     </div>
-    <ChatDock />
+    {!isWrappedPage && <ChatDock />}
     </CommunityRulesGateProvider>
     </ChatDockProvider>
     </ConfirmProvider>
+    </CinemaNavigationContext.Provider>
   );
 };
 
@@ -332,7 +355,7 @@ function ConditionalFooter() {
   const location = useLocation();
   const isNative = useIsNativeApp();
   if (isNative) return null;
-  const hideFooter = ['/welcome', '/download', '/watch/', '/novel/comingsoon', '/dmca', '/suggestions','/privacy', '/terms', '/community-guidelines', '/community-rules', '/char/', '/genre/', '/manga/', '/manga', '/isshoni/', '/search', '/image-search', '/status', '/banned', '/maintenance', '/service-unavailable', '/503', '/error', '/auth', '/reset-password', '/update-password', '/onboarding', '/setup', '/mal-redirect', '/anilist-redirect', '/favorites', '/', '/trending', '/settings' , '/recommendations' , '/admin', '/mobile-app'].some(path => location.pathname === '/' ? path === '/' : location.pathname.startsWith(path));
+  const hideFooter = ['/wrapped', '/stats', '/welcome', '/download', '/watch/', '/novel/comingsoon', '/dmca', '/suggestions','/privacy', '/terms', '/community-guidelines', '/community-rules', '/char/', '/genre/', '/manga/', '/manga', '/isshoni/', '/search', '/image-search', '/status', '/banned', '/maintenance', '/service-unavailable', '/503', '/error', '/auth', '/reset-password', '/update-password', '/onboarding', '/setup', '/mal-redirect', '/anilist-redirect', '/favorites', '/', '/trending', '/settings' , '/recommendations' , '/admin', '/mobile-app'].some(path => location.pathname === '/' ? path === '/' : location.pathname.startsWith(path));
   if (hideFooter || contentModePath(location.pathname, 'sfw').startsWith('/novel/read') || contentModePath(location.pathname, 'sfw').startsWith('/manga/read') || location.pathname.startsWith('/translate')) return null;
   return <Footer />;
 }

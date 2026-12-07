@@ -1,3 +1,4 @@
+import { PageLoader } from '@/components/layout/PageLoader';
 import { SlidingTabList } from '@/components/ui/sliding-tab-list';
 import { DetailTag, DetailTooltip } from '@/components/media/DetailTooltip';
 import '@/components/anime/detail-polish.css';
@@ -6,7 +7,10 @@ import { CharacterQuickFavorite } from '@/components/media/MediaLibraryMenu';
 import { MobileDetailQuickActions } from '@/components/anime/MobileDetailQuickActions';
 import '@/components/anime/mobile-detail.css';
 import type { CatalogDetailProps } from "@/components/extensions/CatalogSourceContext";
+import { RelatedTitlePanel } from "@/components/media/RelatedTitlePanel";
+import { createRelatedTitle } from "@/lib/relatedTitle";
 import uiI18n from '@/lib/uiI18n';
+import { MediaPreviewButton } from '@/components/media/MediaPreviewButton';
 import { useUiTranslation } from '@/hooks/ui/useUiTranslation';
 /**
  * AnimePage.tsx
@@ -18,8 +22,10 @@ import { useUiTranslation } from '@/hooks/ui/useUiTranslation';
  * - Integration with Jikan for HQ covers
  */
 
-import { useMemo, useEffect, useState, useRef } from "react";
+import { lazy, useMemo, useEffect, useState, useRef } from "react";
+import { useAppThemePresentation } from '@/hooks/ui/useAppThemePresentation';
 import { useParams, useNavigate, Link } from "react-router-dom";
+import { useRecordTitleVisit } from '@/hooks/user/useRecentTitleVisits';
 import { ANILIST_GRAPHQL_ENDPOINT, resolveApiV3Base } from "@/lib/api/backendOrigin";
 import { useAnimeInfo, useEpisodes, useNextEpisodeSchedule } from "@/hooks/api/useAnimeData";
 import { useAnimeSeasons } from "@/hooks/api/useAnimeSeasons";
@@ -40,6 +46,7 @@ import { VideoBackground } from "@/components/anime/VideoBackground";
 import { AnimeDetailHero, AnimeDetailPoster, AnimeDetailContent, AnimeDetailTitle, AnimeDetailDescription, AnimeDetailFacts, AnimeDetailActions, AnimeDetailPrimaryAction } from '@/components/anime/AnimeDetailLayout';
 import { EpisodeComments } from "@/components/video/EpisodeComments";
 import { RatingsSection } from "@/components/anime/RatingsSection";
+import { AnimeStills } from "@/components/anime/AnimeStills";
 import { WatchlistButton } from "@/components/anime/WatchlistButton";
 import { ShareButton } from "@/components/anime/ShareButton";
 import { AddToPlaylistButton } from "@/components/playlist/AddToPlaylistButton";
@@ -92,6 +99,7 @@ import { useIsMobile } from '@/hooks/ui/use-mobile';
 import { Capacitor } from '@capacitor/core';
 
 const EPISODES_PER_GROUP = 24;
+const CinemaAnimePage = lazy(() => import('@/themes/cinema/CinemaAnimePage'));
 
 import { ExtensionSlot } from "@/core/extensions/ExtensionSlot";
 import { useContentSafetySettings } from "@/hooks/user/useContentSafetySettings";
@@ -203,6 +211,7 @@ export default function AnimePage({ catalogId, sourceContext }: CatalogDetailPro
   useUiTranslation();
   const { animeId: routeId } = useParams<{ animeId: string }>();
   const animeId = catalogId || routeId;
+  const cinema = useAppThemePresentation() === 'cinema' && !sourceContext;
   const navigate = useNavigate();
   const routeAnimeId = animeId;
   const { isAdmin } = useAuth();
@@ -453,24 +462,25 @@ export default function AnimePage({ catalogId, sourceContext }: CatalogDetailPro
         .replace(/^-|-$/g, '');
     };
 
-    const candidates: string[] = [];
-    for (const producer of producerNames) {
-      const slug = slugifyProducer(producer);
-      if (slug) candidates.push(slug);
-      candidates.push(producer);
+    const studios = String(animeData?.moreInfo?.studios || '').split(',').map(name => name.trim()).filter(Boolean);
+    const candidates = new Map<string, string>();
+    for (const name of [...studios, ...producerNames]) {
+      for (const term of [name, slugifyProducer(name)]) {
+        if (term && !candidates.has(term)) candidates.set(term, name);
+      }
     }
 
-    return Array.from(new Set(candidates.map((value) => value.trim()).filter(Boolean)));
-  }, [producerNames]);
+    return [...candidates];
+  }, [animeData?.moreInfo?.studios, producerNames]);
 
   const { data: producerAnimeData } = useQuery({
     queryKey: ['producer-anime', producerRequestCandidates],
     queryFn: async () => {
-      for (const candidate of producerRequestCandidates) {
+      for (const [candidate, name] of producerRequestCandidates) {
         try {
           const response = await fetchProducerAnimes(candidate, 1);
           if (Array.isArray(response?.animes) && response.animes.length > 0) {
-            return response;
+            return { ...response, producerName: name };
           }
         } catch {
           // Try the next candidate (slug/raw producer variant).
@@ -547,6 +557,11 @@ export default function AnimePage({ catalogId, sourceContext }: CatalogDetailPro
   };
 
   const info = animeData?.info;
+  useRecordTitleVisit(
+    !sourceContext && !animeError && !loadingInfo ? info?.name : undefined,
+    info?.poster,
+    Boolean(animeData?.isAdult),
+  );
   const moreInfo = animeData?.moreInfo;
 
   const relatedAnime = useMemo<AnimeCard[]>(() => {
@@ -607,7 +622,7 @@ export default function AnimePage({ catalogId, sourceContext }: CatalogDetailPro
     () => (moreInfo?.genres || []).filter(Boolean).slice(0, 2),
     [moreInfo?.genres]
   );
-  const { data: recommendationRows } = useQuery({
+  const { data: recommendationRows, isLoading: loadingSimilarRecommendations } = useQuery({
     queryKey: ["anime-recommendations", contentAnimeId, genreSeeds.join("|")],
     queryFn: async () => {
       if (genreSeeds.length === 0) return [] as AnimeCard[];
@@ -626,13 +641,14 @@ export default function AnimePage({ catalogId, sourceContext }: CatalogDetailPro
 
   // AniList's crowd-curated picks for this exact title (mirror-proxied, never direct).
   const includeAdultRecs = !!contentSafetySettings?.showAdultEverywhere;
-  const { recommendations: anilistRecs } = useAniListRecommendations(parsedAniListId, {
+  const { recommendations: anilistRecs, isLoading: loadingAniListRecommendations } = useAniListRecommendations(parsedAniListId, {
     mediaType: "ANIME",
     includeAdult: includeAdultRecs,
     limit: isMobile ? 12 : 24,
   });
   // The app's own personalized engine (same source as the Recommendations page).
-  const { recommendations: engineRecs } = useRecommendationEngine({ limit: isMobile ? 12 : 24 });
+  const { recommendations: engineRecs, isLoading: loadingPersonalizedRecommendations } = useRecommendationEngine({ limit: isMobile ? 12 : 24 });
+  const loadingRecommendations = loadingSimilarRecommendations || loadingAniListRecommendations || loadingPersonalizedRecommendations;
 
   // Merge AniList (primary) + engine (personalized) + genre-search (fallback),
   // deduped by id and with the current title removed.
@@ -692,35 +708,14 @@ export default function AnimePage({ catalogId, sourceContext }: CatalogDetailPro
     setSelectedEpisodeGroup(0);
   }, [contentAnimeId]);
 
-  if (loadingInfo) {
-    return (
-      <div className="min-h-screen bg-background text-foreground">
-        <Background quiet />
-        <main
-          className={cn(
-            "relative z-10 pr-6 py-6 max-w-[1600px] mx-auto",
-            isDesktopApp ? "pl-6" : "pl-6 md:pl-32",
-          )}
-        >
-          <div className="space-y-8">
-            <Skeleton className="h-8 w-32" />
-            <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-              <Skeleton className="aspect-[2/3] rounded-3xl" />
-              <div className="lg:col-span-2 space-y-4">
-                <Skeleton className="h-12 w-3/4" />
-                <Skeleton className="h-24 w-full" />
-                <div className="flex gap-4">
-                  <Skeleton className="h-14 w-40 rounded-full" />
-                  <Skeleton className="h-14 w-14 rounded-full" />
-                </div>
-              </div>
-            </div>
-          </div>
-        </main>
-        <MobileNav />
-      </div>
-    );
+  if (cinema && !animeData && !loadingInfo) {
+    return <div className="cinema-page cinema-width cinema-empty" role="alert">
+      <p>{uiI18n.t('app.failed_to_load_af14db26')}</p>
+      <Link to="/browse" className="cinema-primary">{uiI18n.t('app.go_back_home_6b131224')}</Link>
+    </div>;
   }
+
+  if (loadingInfo) return <PageLoader />;
 
   if (!animeData) {
     // Diagnostics: surface exactly why the lookup failed for this route id so
@@ -800,9 +795,16 @@ export default function AnimePage({ catalogId, sourceContext }: CatalogDetailPro
     );
   }
 
-  return (
-    <>
-      {/* SEO Meta Tags */}
+  const relatedTitle = createRelatedTitle({
+    kind: 'anime',
+    ids: [contentAnimeId, routeAnimeId, info.id],
+    anilistId: parsedAniListId,
+    names: [...previewTitles, ...titleAliases],
+    includeNsfw: includeAdultRecs,
+  });
+  const studioCatalogTitle = uiI18n.t('app.more_from_i18n_value_0_85f565d6', { value0: producerAnimeData?.producerName || producerNames[0] || 'this producer' });
+
+  const metadata = (
       <Helmet>
         <title>{info.name} {uiI18n.t('app.anime_on_tatakai_168819b7')}</title>
         <meta name="description" content={info.description?.slice(0, 160) || `Track ${info.name}, rate it, and add it to your lists on Tatakai.`} />
@@ -829,7 +831,63 @@ export default function AnimePage({ catalogId, sourceContext }: CatalogDetailPro
           })}
         </script>
       </Helmet>
+  );
+  const downloadDialog = (isMobileNative || isDesktopApp) && episodesData && (
+    <SeasonDownloadModal
+      isOpen={isDownloadModalOpen}
+      onClose={() => setIsDownloadModalOpen(false)}
+      episodes={episodesData.episodes}
+      animeName={info.name}
+      posterUrl={info.poster}
+      animeId={contentAnimeId}
+      anilistId={anilistId ? Number(anilistId) || null : null}
+      malId={malId ? Number(malId) || null : null}
+    />
+  );
 
+  const schedule = nextEpisodeSchedule?.airingISOTimestamp && (
+    <NextEpisodeSchedule
+      animeId={contentAnimeId!}
+      animeName={info.name}
+      animePoster={info.poster}
+      anilistId={Number(anilistId || moreInfo.anilistId) || null}
+      airingTime={nextEpisodeSchedule.airingISOTimestamp}
+      nextEpisodeNumber={nextEpisodeSchedule.episode || (info.stats.episodes.sub || info.stats.episodes.dub || 0) + 1}
+      dayOfWeek={nextEpisodeSchedule.dayOfWeek}
+      episodeTitle={nextEpisodeSchedule.title}
+      overview={nextEpisodeSchedule.overview}
+      thumbnail={nextEpisodeSchedule.image}
+    />
+  );
+
+  if (cinema) {
+    return <>
+      {metadata}
+      <CinemaAnimePage
+        anime={animeData}
+        animeId={contentAnimeId || info.id}
+        poster={hqPoster || info.poster}
+        episodes={episodesData?.episodes}
+        loadingEpisodes={loadingEpisodes}
+        anilistId={anilistId || moreInfo.anilistId}
+        malId={malId || moreInfo.malId}
+        relatedAnime={relatedAnime}
+        relatedManga={relatedManga}
+        recommendations={recommendedAnimes}
+        studioCatalog={producerAnimes.length ? { title: studioCatalogTitle, animes: producerAnimes } : undefined}
+        loadingRecommendations={loadingRecommendations}
+        relatedTitle={relatedTitle}
+        schedule={schedule}
+        onEpisode={handleEpisodeClick}
+        onDownload={downloadDialog ? () => setIsDownloadModalOpen(true) : undefined}
+      />
+      {downloadDialog}
+    </>;
+  }
+
+  return (
+    <>
+      {metadata}
       <div className="catalog-page detail-page min-h-screen bg-background text-foreground overflow-x-hidden">
         {/* Video Background Hero */}
         <VideoBackground
@@ -855,12 +913,13 @@ export default function AnimePage({ catalogId, sourceContext }: CatalogDetailPro
             {/* Hero Section */}
             <AnimeDetailHero className="mobile-detail-hero">
               {/* Poster */}
-              <AnimeDetailPoster className="mobile-detail-poster">
+              <AnimeDetailPoster className="mobile-detail-poster relative">
                 <img
                   src={hqPoster ?? getProxiedImageUrl(info.poster)}
                   alt={info.name}
                   className="w-full aspect-[2/3] object-cover"
                 />
+                <MediaPreviewButton url={hqPoster || info.poster} alt={info.name} />
               </AnimeDetailPoster>
 
               {/* Info */}
@@ -1237,20 +1296,7 @@ export default function AnimePage({ catalogId, sourceContext }: CatalogDetailPro
           )}
         >
           {/* Next Episode Schedule - for airing anime */}
-          {nextEpisodeSchedule?.airingISOTimestamp && (
-            <NextEpisodeSchedule
-              animeId={contentAnimeId!}
-              animeName={info.name}
-              animePoster={info.poster}
-              anilistId={Number(anilistId || moreInfo.anilistId) || null}
-              airingTime={nextEpisodeSchedule.airingISOTimestamp}
-              nextEpisodeNumber={nextEpisodeSchedule.episode || (info.stats.episodes.sub || info.stats.episodes.dub || 0) + 1}
-              dayOfWeek={nextEpisodeSchedule.dayOfWeek}
-              episodeTitle={nextEpisodeSchedule.title}
-              overview={nextEpisodeSchedule.overview}
-              thumbnail={nextEpisodeSchedule.image}
-            />
-          )}
+          {schedule}
 
           {/* Episodes */}
 <div id="anime-episodes-section" className="detail-entry-section">
@@ -1789,59 +1835,46 @@ export default function AnimePage({ catalogId, sourceContext }: CatalogDetailPro
             </section>
           )}
 
-          {/* Ratings Section */}
+          <AnimeStills malId={Number(malId || moreInfo.malId) || undefined} title={info.name} />
+
           <section className="mb-16">
             <RatingsSection animeId={contentAnimeId!} />
           </section>
 
-          {/* Comments Section */}
           <section className="mb-16">
             <EpisodeComments
               animeId={contentAnimeId!}
               animeName={info.name}
               fallbackEpisodeId={episodesData?.episodes?.[0]?.episodeId}
+              topPreview
             />
           </section>
 
-          {/* Producer Catalog */}
           {producerAnimes.length > 0 && (
             <AnimeGrid
               animes={producerAnimes}
-              title={uiI18n.t('app.more_from_i18n_value_0_85f565d6', { value0: producerAnimeData?.producerName || producerNames[0] || 'this producer' })}
+              title={studioCatalogTitle}
+              railLabel={studioCatalogTitle}
             />
           )}
-
-          {/* Related Anime */}
           {relatedAnime.length > 0 && (
             <AnimeGrid animes={relatedAnime.slice(0, 6)} title={uiI18n.t('app.related_anime_9464e1db')} />
           )}
-
-          {/* Related Manga */}
           {relatedManga.length > 0 && (
             <AnimeGrid animes={relatedManga.slice(0, 6)} title={uiI18n.t('app.related_manga_2f034b0a')} />
           )}
-
-          {/* Recommended */}
-          {recommendedAnimes.length > 0 && (
-            <AnimeGrid animes={recommendedAnimes} title={uiI18n.t('app.recommended_9ef93755')} icon={<Sparkles className="w-5 h-5 text-primary" />} />
-          )}
-
+          <RelatedTitlePanel
+            title={relatedTitle}
+            loadingRecommendations={loadingRecommendations}
+            recommendations={recommendedAnimes.length > 0 ? (
+              <AnimeGrid animes={recommendedAnimes} railLabel={uiI18n.t('app.recommendations_4faa65b5')} />
+            ) : null}
+          />
         </main>
 
         {!showSidebar && <MobileNav />}
 
-        {(isMobileNative || isDesktopApp) && episodesData && (
-          <SeasonDownloadModal
-            isOpen={isDownloadModalOpen}
-            onClose={() => setIsDownloadModalOpen(false)}
-            episodes={episodesData.episodes}
-            animeName={info.name}
-            posterUrl={info.poster}
-            animeId={contentAnimeId}
-            anilistId={anilistId ? Number(anilistId) || null : null}
-            malId={malId ? Number(malId) || null : null}
-          />
-        )}
+        {downloadDialog}
       </div>
     </>
   );

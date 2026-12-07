@@ -21,8 +21,10 @@ export function SpeedSelector({
   useUiTranslation();
   const { t } = useTranslation();
   return (
-    <div className="relative">
+    <div className="relative" data-player-quick-menu="speed">
       <button
+        type="button"
+        aria-expanded={showSettings}
         onClick={onToggleMenu}
         className="p-2 rounded-lg hover:bg-white/10 transition-colors"
         title={t('player.speed')}

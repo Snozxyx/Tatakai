@@ -9,11 +9,12 @@ import { useAuth } from '@/contexts/AuthContext';
 import { useIsDesktopApp, useIsMobileApp } from '@/hooks/ui/useIsNativeApp';
 import { useIsPhone } from '@/hooks/ui/use-mobile';
 import { cn } from '@/lib/utils';
+import { communitySection } from '@/lib/communityNavigation';
 
 /**
  * X-style vertical rail shown in place of the global {@link Sidebar} on
- * `/community` (and sub-routes). Uses the same fixed positioning so the page's
- * `md:pl-20 lg:pl-24` content padding still aligns. Narrow phones keep
+ * community pages, playlists, tier lists, and Watch Together. MainLayout owns
+ * the rail and its content clearance across these routes. Narrow phones keep
  * `MobileNav`; wide native viewports (tablets, foldables) keep this rail.
  *
  * Fixed icon-only rail — it does not expand (labels are surfaced via tooltips
@@ -35,12 +36,14 @@ export function CommunitySidebar() {
 
   const expanded = false;
   const isActive = (path: string) => location.pathname === path;
+  const section = communitySection(location.pathname);
   const profileHref = profile?.username ? `/@${profile.username}` : '/profile';
   const avatarLetter = (profile?.display_name || profile?.username || 'U')[0]?.toUpperCase();
 
   return (
     <nav
       data-sidebar
+      data-sidebar-rail="community"
       className={cn(
         'fixed z-40 flex flex-col transition-colors duration-150',
         isDesktopApp
@@ -76,17 +79,17 @@ export function CommunitySidebar() {
       {/* Main Nav Links */}
       <div className={cn('flex flex-col', expanded ? 'gap-1.5 w-full' : 'items-center gap-2.5')}>
         <NavIcon icon={Home} active={isActive('/')} onClick={() => navigate('/')} label={uiI18n.t('app.home_70f8bb9a')} expanded={expanded} />
-        <NavIcon icon={Users} active={isActive('/community')} onClick={() => navigate('/community')} label={uiI18n.t('app.community_bfd58ee3')} expanded={expanded} />
+        <NavIcon icon={Users} active={section === 'community'} onClick={() => navigate('/community')} label={uiI18n.t('app.community_bfd58ee3')} expanded={expanded} />
         <NavIcon
           icon={Bookmark}
-          active={isActive('/community/bookmarks')}
+          active={section === 'bookmarks'}
           onClick={() => navigate('/community/bookmarks')}
           label={uiI18n.t('app.bookmarks_ca3cddd2')}
           expanded={expanded}
         />
-        <NavIcon icon={Radio} active={isActive('/isshoni')} onClick={() => navigate('/isshoni')} label={uiI18n.t('app.watch_together_195732a6')} expanded={expanded} />
-        <NavIcon icon={Layers} active={isActive('/tierlists')} onClick={() => navigate('/tierlists')} label={uiI18n.t('app.tier_lists_86752701')} expanded={expanded} />
-        <NavIcon icon={Music2} active={isActive('/playlists')} onClick={() => navigate('/playlists')} label={uiI18n.t('app.playlists_77b69f32')} expanded={expanded} />
+        <NavIcon icon={Radio} active={section === 'watch-together'} onClick={() => navigate('/isshoni')} label={uiI18n.t('app.watch_together_195732a6')} expanded={expanded} />
+        <NavIcon icon={Layers} active={section === 'tierlists'} onClick={() => navigate('/tierlists')} label={uiI18n.t('app.tier_lists_86752701')} expanded={expanded} />
+        <NavIcon icon={Music2} active={section === 'playlists'} onClick={() => navigate('/playlists')} label={uiI18n.t('app.playlists_77b69f32')} expanded={expanded} />
       </div>
 
       <div className={cn('mt-auto flex flex-col', expanded ? 'w-full' : 'items-center')}>

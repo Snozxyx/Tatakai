@@ -1,5 +1,7 @@
 import { Play } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { useAppThemePresentation } from '@/hooks/ui/useAppThemePresentation';
+import { CinemaLoading } from '@/themes/cinema/CinemaLoading';
 
 interface LoadingOverlayProps {
   isVisible: boolean;
@@ -8,7 +10,10 @@ interface LoadingOverlayProps {
 
 export function LoadingOverlay({ isVisible, serverName }: LoadingOverlayProps) {
   const { t } = useTranslation();
+  const cinema = useAppThemePresentation() === 'cinema';
   if (!isVisible) return null;
+  const message = serverName ? t('player.loadingServer', { server: serverName }) : t('common.loading');
+  if (cinema) return <div className="absolute inset-0 grid place-items-center bg-black/60"><CinemaLoading label={message} /></div>;
 
   return (
     <div className="absolute inset-0 flex items-center justify-center bg-black/60 backdrop-blur-sm">
@@ -20,7 +25,7 @@ export function LoadingOverlay({ isVisible, serverName }: LoadingOverlayProps) {
           </div>
         </div>
         <span className="text-sm md:text-base text-white/80 font-medium">
-          {serverName ? t('player.loadingServer', { server: serverName }) : t('common.loading')}
+          {message}
         </span>
       </div>
     </div>

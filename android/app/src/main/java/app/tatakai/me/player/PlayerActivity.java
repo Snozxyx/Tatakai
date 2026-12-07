@@ -1,6 +1,12 @@
 package app.tatakai.me.player;
 
 import android.app.PictureInPictureParams;
+import android.content.Intent;
+import android.content.res.Configuration;
+import android.graphics.Rect;
+import android.net.Uri;
+import android.view.ViewGroup;
+import android.widget.LinearLayout;
 import android.content.pm.ActivityInfo;
 import android.os.Build;
 import android.os.Bundle;
@@ -18,6 +24,9 @@ import androidx.annotation.Nullable;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.media3.common.C;
 import androidx.media3.common.MediaItem;
+import androidx.media3.common.MediaMetadata;
+import androidx.media3.common.VideoSize;
+import androidx.media3.session.MediaSession;
 import androidx.media3.common.PlaybackException;
 import androidx.media3.common.Player;
 import androidx.media3.common.TrackSelectionParameters;
@@ -27,6 +36,9 @@ import androidx.media3.exoplayer.DefaultLoadControl;
 import androidx.media3.exoplayer.ExoPlayer;
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
 import androidx.media3.ui.PlayerView;
+import androidx.media3.ui.DefaultTimeBar;
+import android.graphics.Color;
+import android.graphics.drawable.GradientDrawable;
 
 import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
@@ -46,6 +58,7 @@ public class PlayerActivity extends AppCompatActivity {
     private static final String TAG = "TatakaiPlayer";
     static final String EXTRA_URL = "url";
     static final String EXTRA_TITLE = "title";
+    static final String EXTRA_CINEMA = "cinemaPresentation";
     static final String EXTRA_START_POSITION_MS = "startPositionMs";
     static final String EXTRA_INTRO_START_MS = "introStartMs";
     static final String EXTRA_INTRO_END_MS = "introEndMs";
@@ -66,6 +79,14 @@ public class PlayerActivity extends AppCompatActivity {
     protected ExoPlayer player;
     protected PlayerView playerView;
     private AssSubtitleView assSubtitleView;
+    private MediaSession mediaSession;
+    private LinearLayout floatingActions;
+    private FrameLayout compactContainer;
+    private PlayerView compactView;
+    private boolean videoRestore;
+    private int renderedFrames;
+    private int droppedFrames;
+    private java.io.File extractedBitmap;
     protected Button skipButton;
     private long introStartMs = -1L;
     private long introEndMs = -1L;
@@ -82,6 +103,7 @@ public class PlayerActivity extends AppCompatActivity {
             if (player == null) return;
             emitProgress();
             updateSkipButton();
+            checkRestorationBudget();
             handler.postDelayed(this, 2000L);
         }
     };
@@ -128,6 +150,9 @@ public class PlayerActivity extends AppCompatActivity {
         if (playerView.getOverlayFrameLayout() != null) playerView.getOverlayFrameLayout().addView(assSubtitleView, new FrameLayout.LayoutParams(-1,-1));
 
         skipButton = new Button(this);
+        if (!isTvPlayer() && getIntent().getBooleanExtra(EXTRA_CINEMA, false)) {
+            styleCinemaControls();
+        }
         skipButton.setVisibility(View.GONE);
         skipButton.setOnClickListener(view -> {
             if (player == null) return;
@@ -139,6 +164,34 @@ public class PlayerActivity extends AppCompatActivity {
         );
         skipLayout.setMargins(0, 0, 32, 96);
         root.addView(skipButton, skipLayout);
+        if (!isTvPlayer()) {
+            floatingActions = new LinearLayout(this);
+            Button mini = new Button(this);
+            mini.setText("Miniplayer");
+            mini.setOnClickListener(view -> showCompactPlayer());
+            floatingActions.addView(mini);
+            Button subtitles = new Button(this);
+            subtitles.setText("Subtitles");
+            subtitles.setOnClickListener(view -> new androidx.appcompat.app.AlertDialog.Builder(this)
+                    .setTitle("Subtitles").setItems(new String[]{"Add subtitle files", "Embedded bitmap tracks", "Use player tracks"}, (dialog, selection) -> {
+                        if (selection == 0) pickSubtitleFiles();
+                        else if (selection == 1) chooseEmbeddedBitmap();
+                        else if (player != null && assSubtitleView != null) {
+                            assSubtitleView.usePlayerTracks();
+                            player.setTrackSelectionParameters(player.getTrackSelectionParameters().buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false).build());
+                        }
+                    }).show());
+            floatingActions.addView(subtitles);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && getPackageManager().hasSystemFeature("android.software.picture_in_picture")) {
+                Button pip = new Button(this);
+                pip.setText("PiP");
+                pip.setContentDescription("Picture in Picture");
+                pip.setOnClickListener(view -> enterPlayerPiP());
+                floatingActions.addView(pip);
+            }
+            FrameLayout.LayoutParams actions = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.END);
+            root.addView(floatingActions, actions);
+        }
         setContentView(root);
 
         try {
@@ -178,7 +231,9 @@ public class PlayerActivity extends AppCompatActivity {
             if (subtitlesEnabled) {
                 String preferredSubtitle = getIntent().getStringExtra(EXTRA_PREFERRED_SUBTITLE_LANGUAGE);
                 if (preferredSubtitle != null && !preferredSubtitle.trim().isEmpty()) {
-                    trackParameters.setPreferredTextLanguage(preferredSubtitle.trim());
+                    String wanted = preferredSubtitle.trim();
+                    String base = wanted.split("-", 2)[0];
+                    trackParameters.setPreferredTextLanguages(wanted, base, "en");
                 }
                 // Many release groups omit the language tag on embedded ASS
                 // tracks; pick that track instead of silently disabling text.
@@ -196,6 +251,8 @@ public class PlayerActivity extends AppCompatActivity {
             return;
         }
         player.addListener(new Player.Listener() {
+            @Override public void onIsPlayingChanged(boolean playing) { updatePiPParams(); }
+            @Override public void onVideoSizeChanged(VideoSize size) { updatePiPParams(); }
             @Override public void onPlaybackStateChanged(int state) {
                 if (state == Player.STATE_ENDED) {
                     completed = true;
@@ -209,6 +266,11 @@ public class PlayerActivity extends AppCompatActivity {
             }
 
             @Override public void onPlayerError(PlaybackException error) {
+                if (videoRestore) {
+                    disableRestoration();
+                    player.prepare();
+                    return;
+                }
                 // Torrent data behind the loopback range server often needs another
                 // second or two of download time; the first network error is
                 // routinely transient. Recover with the same retry semantics
@@ -236,15 +298,43 @@ public class PlayerActivity extends AppCompatActivity {
             }
         });
         assSubtitleView.attach(player,playerView);
+        assSubtitleView.configurePreferences(getIntent().getStringExtra("subtitlePreferences"));
         final AssSubtitleView fontTarget = assSubtitleView;
         fontTarget.configureFontSource(url,readRequestHeaders());
         try { org.json.JSONArray supplied = new org.json.JSONArray(getIntent().getStringExtra("assFonts")); java.util.List<String> fonts = new java.util.ArrayList<>(); for(int i=0;i<supplied.length();i++) if(supplied.optString(i).startsWith("data:font/")) fonts.add(supplied.optString(i)); fontTarget.addFonts(fonts); } catch(Exception ignored) { }
         playerView.setPlayer(player);
         configurePlayer();
+        if (!isTvPlayer()) mediaSession = new MediaSession.Builder(this, player).setId("tatakai-" + java.util.UUID.randomUUID())
+            .setCallback(new MediaSession.Callback() {
+                @Override public boolean onMediaButtonEvent(MediaSession session, MediaSession.ControllerInfo controller, Intent intent) {
+                    android.view.KeyEvent key = intent.getParcelableExtra(Intent.EXTRA_KEY_EVENT);
+                    if (key == null || key.getAction() != android.view.KeyEvent.ACTION_DOWN || key.getRepeatCount() != 0) return false;
+                    if (!getIntent().getBooleanExtra("canBrowseQueue", false)) return false;
+                    if (key.getKeyCode() == android.view.KeyEvent.KEYCODE_MEDIA_NEXT) {
+                        NativePlayerPlugin.emit("playerNextRequested", payload());
+                        return true;
+                    }
+                    if (key.getKeyCode() == android.view.KeyEvent.KEYCODE_MEDIA_PREVIOUS) {
+                        NativePlayerPlugin.emit("playerPreviousRequested", payload());
+                        return true;
+                    }
+                    return false;
+                }
+            }).build();
+        if (getIntent().getBooleanExtra("restoreVideo", false)) {
+            try {
+                player.setVideoEffects(java.util.Collections.singletonList(new TorrentVideoRestore()));
+                videoRestore = true;
+            } catch (RuntimeException ignored) { }
+        }
 
         MediaItem mediaItem;
         try {
             MediaItem.Builder item = new MediaItem.Builder().setUri(url);
+            MediaMetadata.Builder metadata = new MediaMetadata.Builder().setTitle(getIntent().getStringExtra(EXTRA_TITLE));
+            String artwork = getIntent().getStringExtra("artwork");
+            if (artwork != null && (artwork.startsWith("https://") || artwork.startsWith("http://"))) metadata.setArtworkUri(Uri.parse(artwork));
+            item.setMediaMetadata(metadata.build());
             String mimeType = getIntent().getStringExtra("mimeType");
             if (mimeType != null && !mimeType.isEmpty()) item.setMimeType(mimeType);
             List<MediaItem.SubtitleConfiguration> subtitles = readSubtitles();
@@ -330,6 +420,25 @@ public class PlayerActivity extends AppCompatActivity {
         return "text/vtt";
     }
 
+    private void styleCinemaControls() {
+        View progress = playerView.findViewById(androidx.media3.ui.R.id.exo_progress);
+        if (progress instanceof DefaultTimeBar) {
+            DefaultTimeBar timeBar = (DefaultTimeBar) progress;
+            timeBar.setPlayedColor(Color.WHITE);
+            timeBar.setScrubberColor(Color.WHITE);
+            timeBar.setBufferedColor(0xB3FFFFFF);
+            timeBar.setUnplayedColor(0x52FFFFFF);
+        }
+
+        GradientDrawable skipBackground = new GradientDrawable();
+        skipBackground.setShape(GradientDrawable.RECTANGLE);
+        skipBackground.setCornerRadius(48 * getResources().getDisplayMetrics().density);
+        skipBackground.setColor(Color.WHITE);
+        skipButton.setBackground(skipBackground);
+        skipButton.setTextColor(Color.BLACK);
+        skipButton.setAllCaps(false);
+    }
+
     private void updateSkipButton() {
         if (skipButton == null || player == null) return;
         if (isInWindow(introStartMs, introEndMs)) {
@@ -368,13 +477,189 @@ public class PlayerActivity extends AppCompatActivity {
         NativePlayerPlugin.emit("playerProgress", payload());
     }
 
-    @Override
-    public void onUserLeaveHint() {
-        super.onUserLeaveHint();
-        if (!isTvPlayer() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && player != null && !isInPictureInPictureMode()) {
-            Rational aspect = new Rational(Math.max(1, player.getVideoSize().width), Math.max(1, player.getVideoSize().height));
-            enterPictureInPictureMode(new PictureInPictureParams.Builder().setAspectRatio(aspect).build());
+    private void chooseEmbeddedBitmap() {
+        String source = getIntent().getStringExtra(EXTRA_URL);
+        if (source == null || player == null) return;
+        String input = source.startsWith("content://")
+                ? com.arthenica.ffmpegkit.FFmpegKitConfig.getSafParameterForRead(this, Uri.parse(source))
+                : source;
+        com.arthenica.ffmpegkit.FFprobeKit.getMediaInformationAsync(input, session -> {
+            com.arthenica.ffmpegkit.MediaInformation media = session.getMediaInformation();
+            ArrayList<com.arthenica.ffmpegkit.StreamInformation> tracks = new ArrayList<>();
+            if (media != null) for (com.arthenica.ffmpegkit.StreamInformation track : media.getStreams()) {
+                String codec = track.getCodec();
+                if ("hdmv_pgs_subtitle".equals(codec) || "dvd_subtitle".equals(codec)) tracks.add(track);
+            }
+            runOnUiThread(() -> {
+                if (isDestroyed() || isFinishing()) return;
+                if (tracks.isEmpty()) {
+                    android.widget.Toast.makeText(this, "No embedded bitmap tracks found.", android.widget.Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                String[] names = new String[tracks.size()];
+                for (int i = 0; i < names.length; i++) {
+                    com.arthenica.ffmpegkit.StreamInformation track = tracks.get(i);
+                    names[i] = ("hdmv_pgs_subtitle".equals(track.getCodec()) ? "PGS" : "VobSub") + " · Track " + track.getIndex();
+                }
+                new androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Embedded bitmap tracks")
+                    .setItems(names, (dialog, selected) -> extractEmbeddedBitmap(input, tracks.get(selected).getIndex())).show();
+            });
+        });
+    }
+
+    private void extractEmbeddedBitmap(String source, Long track) {
+        if (track == null || track < 0) return;
+        java.io.File output = new java.io.File(getCacheDir(), "bitmap-" + java.util.UUID.randomUUID() + ".mks");
+        com.arthenica.ffmpegkit.FFmpegKit.executeWithArgumentsAsync(new String[]{"-y", "-i", source, "-map", "0:" + track,
+            "-c:s", "copy", "-fs", "67108864", "-f", "matroska", output.getPath()}, result -> runOnUiThread(() -> {
+            if (isDestroyed() || isFinishing() || !com.arthenica.ffmpegkit.ReturnCode.isSuccess(result.getReturnCode()) || output.length() < 512) {
+                output.delete();
+                return;
+            }
+            if (extractedBitmap != null) extractedBitmap.delete();
+            extractedBitmap = output;
+            player.setTrackSelectionParameters(player.getTrackSelectionParameters().buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true).build());
+            assSubtitleView.loadFiles(java.util.Collections.singletonList(Uri.fromFile(output)), 0);
+        }));
+    }
+
+    private static final int PICK_SUBTITLES = 1417;
+
+    private void pickSubtitleFiles() {
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                .setType("*/*").putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+        try { startActivityForResult(intent, PICK_SUBTITLES); }
+        catch (android.content.ActivityNotFoundException ignored) { }
+    }
+
+    @Override protected void onActivityResult(int request, int result, Intent data) {
+        super.onActivityResult(request, result, data);
+        if (request != PICK_SUBTITLES || result != RESULT_OK || data == null || player == null || assSubtitleView == null) return;
+        ArrayList<Uri> selected = new ArrayList<>();
+        android.content.ClipData clip = data.getClipData();
+        if (clip != null) for (int index = 0; index < Math.min(2, clip.getItemCount()); index++) selected.add(clip.getItemAt(index).getUri());
+        else if (data.getData() != null) selected.add(data.getData());
+        if (selected.isEmpty()) return;
+        player.setTrackSelectionParameters(player.getTrackSelectionParameters().buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true).build());
+        androidx.media3.common.Format video = player.getVideoFormat();
+        assSubtitleView.loadFiles(selected, video == null || !Float.isFinite(video.frameRate) ? 0 : video.frameRate);
+    }
+
+    private void checkRestorationBudget() {
+        if (!videoRestore || player == null || !player.isPlaying()) return;
+        androidx.media3.exoplayer.DecoderCounters counters = player.getVideoDecoderCounters();
+        if (counters == null) return;
+        counters.ensureUpdated();
+        int rendered = counters.renderedOutputBufferCount - renderedFrames;
+        int dropped = counters.droppedBufferCount - droppedFrames;
+        renderedFrames = counters.renderedOutputBufferCount;
+        droppedFrames = counters.droppedBufferCount;
+        if (rendered + dropped > 24 && dropped > (rendered + dropped) / 4) disableRestoration();
+    }
+
+    private void disableRestoration() {
+        videoRestore = false;
+        player.setVideoEffects(java.util.Collections.emptyList());
+    }
+
+    private boolean canEnterPiP() {
+        return !isTvPlayer() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && player != null && compactView == null
+                && getPackageManager().hasSystemFeature("android.software.picture_in_picture");
+    }
+
+    private PictureInPictureParams playerPiPParams() {
+        VideoSize size = player.getVideoSize();
+        double actual = (double)Math.max(1, size.width) / Math.max(1, size.height);
+        Rational aspect = new Rational((int)Math.round(Math.max(0.43, Math.min(2.32, actual)) * 1000), 1000);
+        Rect bounds = new Rect();
+        playerView.getGlobalVisibleRect(bounds);
+        PictureInPictureParams.Builder params = new PictureInPictureParams.Builder().setAspectRatio(aspect);
+        if (!bounds.isEmpty()) params.setSourceRectHint(bounds);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            params.setAutoEnterEnabled(player.isPlaying() && getIntent().getBooleanExtra("autoPiP", false));
         }
+        return params.build();
+    }
+
+    private void updatePiPParams() {
+        if (canEnterPiP()) setPictureInPictureParams(playerPiPParams());
+        else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && compactView != null) {
+            setPictureInPictureParams(new PictureInPictureParams.Builder().setAutoEnterEnabled(false).build());
+        }
+    }
+
+    private void enterPlayerPiP() {
+        if (canEnterPiP() && !isInPictureInPictureMode()) enterPictureInPictureMode(playerPiPParams());
+    }
+
+    @Override public void onUserLeaveHint() {
+        super.onUserLeaveHint();
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S && player != null && player.isPlaying()
+                && getIntent().getBooleanExtra("autoPiP", false)) enterPlayerPiP();
+    }
+
+    @Override public void onPictureInPictureModeChanged(boolean inPiP, Configuration config) {
+        super.onPictureInPictureModeChanged(inPiP, config);
+        if (floatingActions != null) floatingActions.setVisibility(inPiP ? View.GONE : View.VISIBLE);
+        if (playerView != null) {
+            playerView.setUseController(!inPiP);
+            if (inPiP) playerView.hideController();
+        }
+        if (inPiP && skipButton != null) skipButton.setVisibility(View.GONE);
+    }
+
+    private void showCompactPlayer() {
+        androidx.fragment.app.FragmentActivity host = NativePlayerPlugin.hostActivity();
+        if (host == null || host == this || host.isFinishing() || player == null || compactView != null) return;
+        ViewGroup root = host.findViewById(android.R.id.content);
+        if (!(root instanceof FrameLayout)) return;
+        float density = getResources().getDisplayMetrics().density;
+        compactContainer = new FrameLayout(host);
+        compactContainer.setBackgroundColor(0xff000000);
+        compactContainer.setElevation(24 * density);
+        compactView = new PlayerView(host);
+        compactView.setUseController(true);
+        compactView.setShowSubtitleButton(true);
+        compactContainer.addView(compactView, new FrameLayout.LayoutParams(-1, -1));
+        LinearLayout controls = new LinearLayout(host);
+        Button expand = new Button(host);
+        expand.setText("Expand");
+        expand.setOnClickListener(view -> restoreCompactPlayer(true));
+        controls.addView(expand);
+        Button close = new Button(host);
+        close.setText("Close");
+        close.setOnClickListener(view -> { restoreCompactPlayer(false); finish(); });
+        controls.addView(close);
+        compactContainer.addView(controls, new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.END));
+        FrameLayout.LayoutParams placement = new FrameLayout.LayoutParams((int)(280 * density), (int)(180 * density), Gravity.BOTTOM | Gravity.END);
+        placement.setMargins(0, 0, (int)(12 * density), (int)(86 * density));
+        root.addView(compactContainer, placement);
+        PlayerView.switchTargetView(player, playerView, compactView);
+        moveAssOverlay(compactView);
+        updatePiPParams();
+        NativePlayerPlugin.emit("playerMinimized", payload());
+        startActivity(new Intent(this, host.getClass()).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT));
+    }
+
+    private void moveAssOverlay(PlayerView target) {
+        if (assSubtitleView == null || target.getOverlayFrameLayout() == null) return;
+        if (assSubtitleView.getParent() instanceof ViewGroup) ((ViewGroup)assSubtitleView.getParent()).removeView(assSubtitleView);
+        target.getOverlayFrameLayout().addView(assSubtitleView, new FrameLayout.LayoutParams(-1, -1));
+        assSubtitleView.attach(player, target);
+    }
+
+    private void restoreCompactPlayer(boolean expand) {
+        if (compactView == null) return;
+        PlayerView.switchTargetView(player, compactView, playerView);
+        moveAssOverlay(playerView);
+        if (compactContainer.getParent() instanceof ViewGroup) ((ViewGroup)compactContainer.getParent()).removeView(compactContainer);
+        compactContainer = null;
+        compactView = null;
+        if (expand) {
+            NativePlayerPlugin.emit("playerExpanded", payload());
+            startActivity(new Intent(this, getClass()).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT));
+        }
+        updatePiPParams();
     }
 
     @Override
@@ -389,12 +674,15 @@ public class PlayerActivity extends AppCompatActivity {
     @Override
     protected void onDestroy() {
         handler.removeCallbacks(ticker);
+        restoreCompactPlayer(false);
+        if (mediaSession != null) { mediaSession.release(); mediaSession = null; }
         emitProgress();
         if (!closingEventSent) {
             closingEventSent = true;
             NativePlayerPlugin.emit("playerClosed", payload());
         }
         if (assSubtitleView != null) { assSubtitleView.destroy(); assSubtitleView = null; }
+        if (extractedBitmap != null) extractedBitmap.delete();
         if (player != null) {
             player.release();
             player = null;

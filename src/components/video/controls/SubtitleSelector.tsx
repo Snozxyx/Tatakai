@@ -1,11 +1,13 @@
 import uiI18n from '@/lib/uiI18n';
 import { useUiTranslation } from '@/hooks/ui/useUiTranslation';
+import { SUBTITLE_FILE_TYPES } from '@/core/player/subtitle-service';
 import { importAssFonts } from '@/core/player/ass-fonts';
 import { toast } from 'sonner';
 import { useRef } from "react";
 import { Subtitles, Upload, Type } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { getSubtitleSelectionKey } from "@/core/player/subtitle-utils";
+import { isSupplementalSubtitle } from '@/lib/mediaLanguage';
 import type { ExternalSubtitle, CustomSubtitle, InternalSubtitleTrack, SubtitleSize, SubtitleFont, SubtitleBackground } from "../VideoPlayer.types";
 import { useVideoSettings } from "@/hooks/media/useVideoSettings";
 
@@ -61,11 +63,28 @@ export function SubtitleSelector({
   const { t } = useTranslation();
   const { settings, updateSetting } = useVideoSettings();
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const extraTracks = visibleSubtitleOptions.filter(({ sub }) => isSupplementalSubtitle(sub));
+  const extraInternal = internalSubtitles.filter(isSupplementalSubtitle);
+
+  const optionClass = (selected: boolean) =>
+    `w-full px-3 py-1.5 text-left text-xs md:text-sm rounded-lg hover:bg-muted transition-colors ${selected ? 'text-primary font-medium bg-primary/10' : 'text-foreground'}`;
+  const renderExternal = ({ sub, index }: { sub: ExternalSubtitle; index: number }) => {
+    const key = getSubtitleSelectionKey(sub, index);
+    return <button key={key} type="button" onClick={() => onSubtitleChange(key)} className={optionClass(currentSubtitle === key)}>
+      <span className="truncate block max-w-[150px]">{sub.label || sub.lang}</span>
+    </button>;
+  };
+  const renderInternal = (sub: InternalSubtitleTrack) =>
+    <button key={sub.id} type="button" onClick={() => onInternalSubtitleChange(sub.id)} className={optionClass(currentInternalSubtitleTrackId === sub.id)}>
+      <span className="truncate block max-w-[150px]">{sub.label || sub.lang}</span>
+    </button>;
 
 
   return (
-    <div className="relative">
+    <div className="relative" data-player-quick-menu="subtitles">
       <button
+        type="button"
+        aria-expanded={showSubtitleMenu}
         onClick={onToggleMenu}
         className={`p-2 rounded-lg hover:bg-white/10 transition-colors pointer-events-auto ${currentSubtitle !== "off" ? "text-primary" : ""}`}
         title={t('player.subtitles')}
@@ -94,32 +113,13 @@ export function SubtitleSelector({
               </div>
             )}
 
-            {internalSubtitles.map((sub) => {
-              const isSelected = currentInternalSubtitleTrackId === sub.id;
-              return (
-                <button
-                  key={sub.id}
-                  onClick={() => onInternalSubtitleChange(sub.id)}
-                  className={`w-full px-3 py-1.5 text-left text-xs md:text-sm rounded-lg hover:bg-muted transition-colors ${isSelected ? "text-primary font-medium bg-primary/10" : "text-foreground"}`}
-                >
-                  <span className="truncate block max-w-[150px]">{sub.label || sub.lang}</span>
-                </button>
-              );
-            })}
-
-            {visibleSubtitleOptions.map(({ sub, index }) => {
-              const subtitleSelectionKey = getSubtitleSelectionKey(sub, index);
-              const isSelected = currentSubtitle === subtitleSelectionKey;
-              return (
-                <button
-                  key={subtitleSelectionKey}
-                  onClick={() => onSubtitleChange(subtitleSelectionKey)}
-                  className={`w-full px-3 py-1.5 text-left text-xs md:text-sm rounded-lg hover:bg-muted transition-colors ${isSelected ? "text-primary font-medium bg-primary/10" : "text-foreground"}`}
-                >
-                  <span className="truncate block max-w-[150px]">{sub.label || sub.lang}</span>
-                </button>
-              );
-            })}
+            {internalSubtitles.filter(sub => !isSupplementalSubtitle(sub)).map(renderInternal)}
+            {visibleSubtitleOptions.filter(({ sub }) => !isSupplementalSubtitle(sub)).map(renderExternal)}
+            {(extraTracks.length > 0 || extraInternal.length > 0) && <details className="rounded-lg py-1">
+              <summary className="cursor-pointer px-3 text-xs text-muted-foreground">{t('player.moreSubtitleTracks', 'More tracks')}</summary>
+              {extraInternal.map(renderInternal)}
+              {extraTracks.map(renderExternal)}
+            </details>}
           </div>
 
           <div className="h-px bg-border my-2" />
@@ -187,7 +187,8 @@ export function SubtitleSelector({
             <input
               ref={fileInputRef}
               type="file"
-              accept=".vtt,.srt,.ass,.ssa"
+              multiple
+              accept={SUBTITLE_FILE_TYPES}
               className="hidden"
               onChange={onCustomUpload}
             />

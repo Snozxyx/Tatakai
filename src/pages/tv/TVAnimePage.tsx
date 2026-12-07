@@ -1,4 +1,4 @@
-import { TVLoadingScreen } from "@/components/tv/TVLoadingScreen";
+import { PageLoader } from "@/components/layout/PageLoader";
 import { TVCinematicHero } from "@/components/tv/TVCinematicHero";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useEffect, useState } from "react";
@@ -41,7 +41,7 @@ export default function TVAnimePage({ animeId }: { animeId: string }) {
   }, [params, episodes.data, history.data]); // eslint-disable-line react-hooks/exhaustive-deps
   if (isLoading)
     return (
-      <TVLoadingScreen message="Loading title…" />
+      <PageLoader />
     );
   if (error || !data)
     return (

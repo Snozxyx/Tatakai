@@ -13,11 +13,9 @@ import {
   Music2,
   Sparkles,
 } from 'lucide-react';
-import { CommunitySidebar } from '@/components/community/feed/CommunitySidebar';
 import { MobileNav } from '@/components/layout/MobileNav';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
-import { useIsDesktopApp } from '@/hooks/ui/useIsNativeApp';
 import { type FeedTab, type FeedPostType } from '@/hooks/community/useFeed';
 import { useFeedRealtime } from '@/hooks/community/useFeedRealtime';
 import { useAuth } from '@/contexts/AuthContext';
@@ -35,7 +33,6 @@ import { useCommunityPresence } from '@/hooks/community/useCommunityPresence';
 
 export default function CommunityFeedPage() {
   useUiTranslation();
-  const isDesktopApp = useIsDesktopApp();
   const { isAdmin } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
   const tag = searchParams.get('tag') || undefined;
@@ -71,13 +68,7 @@ export default function CommunityFeedPage() {
         <div className="absolute inset-0 bg-gradient-to-b from-transparent via-background/80 to-background" />
       </div>
 
-      <CommunitySidebar />
-
-      {/* Desktop app: the CommunitySidebar is a solid 80px fixed rail, so the
-          content needs a fixed left clearance at every width (window minWidth is
-          1000px, below the lg breakpoint). Mobile app hides the rail (pl-0);
-          web uses the floating pill offset. */}
-      <main className={cn('relative z-10 w-full transition-[color,background-color,border-color,opacity,transform] duration-300', isDesktopApp ? 'pl-24 lg:pl-28' : 'pl-0 md:pl-24 lg:pl-28')}>
+      <main className="relative z-10 w-full pl-0 md:pl-4 lg:pl-8 transition-[color,background-color,border-color,opacity,transform] duration-300">
         <div className="community-page mx-auto max-w-[1536px] px-4 pt-6 md:px-8 md:pt-10">
 
           {/* ── HEADER & DISCOVERY SECTION ── */}

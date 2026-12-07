@@ -99,7 +99,12 @@ function ActionButton({ icon: Icon, count, active, activeClass, hoverClass, labe
   );
 }
 
-export function PostCard({ post, defaultShowComments = false, contextCommunityId = null }: { post: FeedPost; defaultShowComments?: boolean; contextCommunityId?: string | null }) {
+export function PostCard({ post, defaultShowComments = false, contextCommunityId = null, inline = false }: {
+  post: FeedPost;
+  defaultShowComments?: boolean;
+  contextCommunityId?: string | null;
+  inline?: boolean;
+}) {
   useUiTranslation();
   const navigate = useNavigate();
   const { user, isAdmin, isModerator } = useAuth();
@@ -225,11 +230,11 @@ export function PostCard({ post, defaultShowComments = false, contextCommunityId
   if (post.is_deleted) return null;
 
   return (
-    <div data-mobile-community-post>
+    <div data-mobile-community-post className="min-w-0">
       {/* Removed the background hover effect, replaced with subtle border highlight and shadow */}
       <GlassPanel
-        className="relative flex flex-col gap-4 p-4 sm:p-5 transition-all duration-300 border border-white/5 hover:border-white/15 hover:shadow-[0_4px_24px_-8px_rgba(0,0,0,0.5)]"
-        style={{ contentVisibility: 'auto', containIntrinsicSize: 'auto 320px' }}
+        className="relative flex min-w-0 flex-col gap-4 p-4 sm:p-5 transition-all duration-300 border border-white/5 hover:border-white/15 hover:shadow-[0_4px_24px_-8px_rgba(0,0,0,0.5)]"
+        style={inline ? undefined : { contentVisibility: 'auto', containIntrinsicSize: 'auto 320px' }}
       >
         
         {/* Header */}
@@ -363,12 +368,15 @@ export function PostCard({ post, defaultShowComments = false, contextCommunityId
         </div>
 
         {/* Content Body */}
-        <div className="cursor-pointer flex flex-col gap-2" onClick={openPost}>
+        <div className="cursor-pointer flex min-w-0 flex-col gap-2" onClick={(event) => {
+          if (event.defaultPrevented || (event.target instanceof Element && event.target.closest('a, button'))) return;
+          openPost();
+        }}>
           <FlairPills post={post} showPinned={showPinned} />
           
           <TranslatedPostContent title={post.title} content={post.content}
-            titleClassName="font-semibold text-[17px] leading-snug text-foreground tracking-tight"
-            contentClassName="text-[15px] text-foreground/90 leading-relaxed" />
+            titleClassName="font-semibold text-[17px] leading-snug text-foreground tracking-tight [overflow-wrap:anywhere]"
+            contentClassName="text-[15px] text-foreground/90 leading-relaxed [overflow-wrap:anywhere]" />
         </div>
 
         {/* Media Embeds */}
@@ -469,7 +477,7 @@ export function PostCard({ post, defaultShowComments = false, contextCommunityId
               onClick={(e) => e.stopPropagation()}
             >
               <div className="border-t border-white/[0.08] pt-4 mt-2">
-                <Comments entityType="forum_post" entityId={post.id} entityName={post.title} generalCommunity={!post.community_id} />
+                <Comments entityType="forum_post" entityId={post.id} entityName={post.title} generalCommunity={!post.community_id} topPreview={inline} />
               </div>
             </motion.div>
           )}

@@ -1,3 +1,4 @@
+import type { BitmapSubtitleSource } from '@/core/player/subtitle-service';
 import type { VideoSettings } from "@/hooks/media/useVideoSettings";
 
 // ---------------------------------------------------------------------------
@@ -5,6 +6,8 @@ import type { VideoSettings } from "@/hooks/media/useVideoSettings";
 // ---------------------------------------------------------------------------
 
 export interface PlaybackSource {
+  language?: string;
+  audioLanguage?: string;
   url: string;
   isM3U8: boolean;
   quality?: string;
@@ -29,10 +32,14 @@ export interface ExternalSubtitle {
   lang: string;
   url: string;
   label?: string;
+  default?: boolean;
+  forced?: boolean;
   originalUrl?: string;
   headers?: Record<string, string>;
   /** Original SSA/ASS script, never a WebVTT conversion. */
   assContent?: string;
+  bitmap?: BitmapSubtitleSource;
+  bitmapIndexUrl?: string;
   /** Font attachments supplied by the source or imported alongside the script. */
   fonts?: string[];
 }
@@ -239,8 +246,11 @@ export interface UseVideoFullscreenParams {
 }
 
 export interface UseVideoPiPParams {
+  automatic?: boolean;
+  automaticMiniplayer?: boolean;
+  mediaKey?: string | number;
   videoRef: React.RefObject<HTMLVideoElement | null>;
-  isMobile: boolean;
+  isFullscreen?: boolean;
   isPlaying: boolean;
 }
 
@@ -256,6 +266,7 @@ export interface UseSubtitleManagerParams {
   sourceKey: string;
   settings: VideoSettings;
   setCurrentSubtitle: (v: string) => void;
+  onManualSubtitle: (v: string) => void;
   setCustomSubtitles: React.Dispatch<React.SetStateAction<CustomSubtitle[]>>;
   setSubtitleBlobs: React.Dispatch<React.SetStateAction<Record<string, string>>>;
 }

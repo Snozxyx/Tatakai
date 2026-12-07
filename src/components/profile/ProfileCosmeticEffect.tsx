@@ -11,9 +11,12 @@ import {
 export function ProfileNameplate({
   nameplate,
   children,
+  wrap = false,
 }: {
   nameplate: ProfileNameplateKey;
   children: ReactNode;
+  /** Allow full names to flow onto another line in narrow member tiles. */
+  wrap?: boolean;
 }) {
   useUiTranslation();
   const design = PROFILE_NAMEPLATES.find((item) => item.key === nameplate);
@@ -21,7 +24,7 @@ export function ProfileNameplate({
   return (
     <span
       data-profile-nameplate={nameplate}
-      className="relative inline-flex max-w-full items-center gap-2 rounded-lg px-3 py-1.5"
+      className={`relative inline-flex min-w-0 max-w-full items-center rounded-lg py-[0.3em] align-middle ${wrap ? "gap-[0.25em] px-[0.4em]" : "gap-[0.35em] px-[0.6em]"}`}
       style={{
         background: `linear-gradient(110deg, ${design.colors[0]}, ${design.colors[1]})`,
         color: design.accent,
@@ -31,7 +34,7 @@ export function ProfileNameplate({
       <svg
         aria-hidden="true"
         viewBox="0 0 16 16"
-        className="h-3.5 w-3.5 shrink-0"
+        className="h-[0.85em] w-[0.85em] shrink-0"
         fill="currentColor"
       >
         {nameplate === "hinoki" ? (
@@ -79,7 +82,7 @@ export function ProfileNameplate({
           <path d="M8 0 10 6 16 8 10 10 8 16 6 10 0 8 6 6Z" />
         )}
       </svg>
-      <span className="min-w-0 truncate">{children}</span>
+      <span className={wrap ? "min-w-0 whitespace-normal [overflow-wrap:anywhere]" : "min-w-0 truncate"}>{children}</span>
     </span>
   );
 }

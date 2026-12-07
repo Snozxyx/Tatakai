@@ -4,12 +4,10 @@ import { useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import { ArrowLeft, BookText, ScrollText, Loader2, Pencil, Settings } from 'lucide-react';
-import { CommunitySidebar } from '@/components/community/feed/CommunitySidebar';
 import { MobileNav } from '@/components/layout/MobileNav';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { getProxiedImageUrl } from '@/lib/api';
-import { useIsDesktopApp } from '@/hooks/ui/useIsNativeApp';
 import { useAuth } from '@/contexts/AuthContext';
 import { useCommunityBySlug, useUpdateCommunity } from '@/hooks/community/useCommunities';
 import { RichCommentComposer } from '@/components/comments/RichCommentComposer';
@@ -55,7 +53,6 @@ export default function CommunityInformationPage() {
   useUiTranslation();
   const { slug } = useParams<{ slug: string }>();
   const navigate = useNavigate();
-  const isDesktopApp = useIsDesktopApp();
   const { user, isAdmin, isModerator } = useAuth();
   const { data: community, isLoading } = useCommunityBySlug(slug);
   const updateCommunity = useUpdateCommunity();
@@ -97,8 +94,7 @@ export default function CommunityInformationPage() {
   if (!community) {
     return (
       <div className="min-h-screen bg-background text-foreground">
-        <CommunitySidebar />
-        <main className={cn('relative z-10 w-full', isDesktopApp ? 'pl-24 lg:pl-28' : 'pl-0 md:pl-24 lg:pl-28')}>
+        <main className="relative z-10 w-full pl-0 md:pl-4 lg:pl-8">
           <div className="mx-auto max-w-2xl px-4 py-16 text-center">
             <h1 className="font-display text-2xl font-bold">{uiI18n.t('app.community_not_found_7f77fcb2')}</h1>
             <Button className="mt-4 rounded-full" onClick={() => navigate('/community')}>{uiI18n.t('app.back_to_community_58498a50')}</Button>
@@ -126,7 +122,6 @@ export default function CommunityInformationPage() {
 
   return (
     <div className="min-h-screen overflow-x-hidden bg-background text-foreground">
-      <CommunitySidebar />
 
       {/* Ambient banner bleed behind everything */}
       {community.banner_url && (
@@ -140,7 +135,7 @@ export default function CommunityInformationPage() {
         </div>
       )}
 
-      <main className={cn('relative z-10 w-full', isDesktopApp ? 'pl-24 lg:pl-28' : 'pl-0 md:pl-24 lg:pl-28')}>
+      <main className="relative z-10 w-full pl-0 md:pl-4 lg:pl-8">
         <div className="mx-auto max-w-3xl px-4 py-8 md:px-8 md:py-12">
           {/* Header */}
           <div className="mb-6 flex items-center justify-between gap-3">

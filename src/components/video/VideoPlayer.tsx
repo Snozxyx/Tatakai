@@ -30,20 +30,25 @@ import { TorrentStatusPanel } from "@/components/torrent/TorrentStatusPanel";
 // Hooks
 import { useVideoControls } from "./hooks/useVideoControls";
 import { useVideoFullscreen } from "./hooks/useVideoFullscreen";
+import { PlaybackSurface } from './PlaybackSurface';
+import { useMediaSession } from './hooks/useMediaSession';
 import { useVideoPiP } from "./hooks/useVideoPiP";
 import { useVideoKeyboard } from "./hooks/useVideoKeyboard";
 import { useControlsVisibility } from "./hooks/useControlsVisibility";
 import { useSubtitleManager } from "./hooks/useSubtitleManager";
 import { useAudioTrackManager } from "./hooks/useAudioTrackManager";
-import { normalizeTrackLanguage } from './hooks/useSubtitleManager';
+import { getPreferredInternalSubtitleTrack, normalizeTrackLanguage } from './hooks/useSubtitleManager';
 import { useMediaProbe } from "./hooks/useMediaProbe";
 import { useVideoProgress } from "./hooks/useVideoProgress";
 import { useActiveCues } from "./hooks/useActiveCues";
+import { useSingleSubtitleTrack } from './hooks/useSingleSubtitleTrack';
+import { preferredAudioTrack } from '@/lib/mediaLanguage';
 import { useSubtitleTranslation } from "./hooks/useSubtitleTranslation";
 import { useSubtitlePretranslation } from "./hooks/useSubtitlePretranslation";
 import { useStableVolume, useSleepTimer, useAmbientMode } from "./hooks/usePlayerEnhancements";
 import type { ExternalSubtitle } from './VideoPlayer.types';
 import { useAssSubtitle } from './hooks/useAssSubtitle';
+import { BitmapSubtitleOverlay, selectedBitmapSubtitle } from './overlays/BitmapSubtitleOverlay';
 import { AssSubtitleOverlay } from './overlays/AssSubtitleOverlay';
 import { prepareSubtitle } from '@/core/player/subtitle-service';
 import { SubtitleOverlay } from "./overlays/SubtitleOverlay";
@@ -61,7 +66,7 @@ import { SubtitleSelector } from "./controls/SubtitleSelector";
 import { AudioTrackSelector } from "./controls/AudioTrackSelector";
 import { SpeedSelector } from "./controls/SpeedSelector";
 import { FullscreenButton } from "./controls/FullscreenButton";
-import { PiPButton } from "./controls/PiPButton";
+import { MiniplayerButton } from "./controls/MiniplayerButton";
 import { ScreenshotButton } from "./controls/ScreenshotButton";
 import { DownloadButton } from "./controls/DownloadButton";
 import { ExternalPlayerButton } from "./controls/ExternalPlayerButton";
@@ -120,14 +125,16 @@ const CURSOR_IDLE_MS = 6000;
 // Component
 // ---------------------------------------------------------------------------
 
+const EMPTY_SUBTITLES: ExternalSubtitle[] = [];
+
 export function VideoPlayer(props: VideoPlayerProps & VideoPlayerExtendedProps) {
   if (isTV()) return <BuiltinVideoPlayer {...props} />;
-  return <OptionalVidstackPlayer {...props}><OptionalJWPlayer {...props}><BuiltinVideoPlayer {...props} /></OptionalJWPlayer></OptionalVidstackPlayer>;
+  return <PlaybackSurface><OptionalVidstackPlayer {...props}><OptionalJWPlayer {...props}><BuiltinVideoPlayer {...props} /></OptionalJWPlayer></OptionalVidstackPlayer></PlaybackSurface>;
 }
 
 function BuiltinVideoPlayer({
   sources,
-  subtitles = [],
+  subtitles = EMPTY_SUBTITLES,
   headers,
   poster,
   onError,
@@ -246,6 +253,12 @@ function BuiltinVideoPlayer({
   const [playbackRate, setPlaybackRate] = useState(settings.playbackSpeed);
   const [isMobile, setIsMobile] = useState(false);
   const [currentSubtitle, setCurrentSubtitle] = useState<string>(settings.subtitleLanguage);
+  const subtitleRequest = useRef(0);
+  const manualSubtitle = useRef<string>();
+  const onManualSubtitle = useCallback((choice: string) => {
+    subtitleRequest.current += 1;
+    manualSubtitle.current = choice;
+  }, []);
   const [audioTracks, setAudioTracks] = useState<AudioTrack[]>([]);
   const [currentAudioTrack, setCurrentAudioTrack] = useState<number>(0);
   const [extractedAudioUrls, setExtractedAudioUrls] = useState<Record<number, string>>({});
@@ -255,9 +268,7 @@ function BuiltinVideoPlayer({
   const [subtitleBlobs, setSubtitleBlobs] = useState<Record<string, string>>({});
   const [activeSkip, setActiveSkip] = useState<ActiveSkip | null>(null);
   const [showSettingsPanel, setShowSettingsPanel] = useState(false);
-  const [showSubtitleMenu, setShowSubtitleMenu] = useState(false);
-  const [showAudioMenu, setShowAudioMenu] = useState(false);
-  const [showSettings, setShowSettings] = useState(false);
+  const [quickMenu, setQuickMenu] = useState<'subtitles' | 'audio' | 'speed' | null>(null);
   const [hoverTime, setHoverTime] = useState<number>(0);
   const [showHoverTime, setShowHoverTime] = useState(false);
   const [hoverPercent, setHoverPercent] = useState(0);
@@ -356,11 +367,14 @@ function BuiltinVideoPlayer({
     isMobile,
   });
 
-  const { isPiP, togglePiP } = useVideoPiP({
-    videoRef,
-    isMobile,
-    isPlaying,
+  const { isMini, togglePiP, toggleMini } = useVideoPiP({
+    videoRef, isPlaying, isFullscreen, automatic: settings.autoPictureInPicture,
+    automaticMiniplayer: settings.autoMiniplayer, mediaKey: currentSource?.url,
   });
+  useMediaSession(videoRef, {
+    title: animeName, poster, episode: episodeTitle || (episodeNumber ? 'Episode ' + episodeNumber : undefined),
+    previous: onPreviousEpisode, next: onNextEpisode,
+  }, currentSource?.url);
 
   // ---------------------------------------------------------------------------
   // Single click = play/pause (+ "double-click for fullscreen" hint on
@@ -423,8 +437,36 @@ function BuiltinVideoPlayer({
   const isPlayingRef = useRef(isPlaying);
   isPlayingRef.current = isPlaying;
   const quickMenuOpenRef = useRef(false);
-  quickMenuOpenRef.current =
-    showSubtitleMenu || showAudioMenu || showSettings || showSettingsPanel;
+  quickMenuOpenRef.current = quickMenu !== null || showSettingsPanel;
+
+  useEffect(() => {
+    if (!quickMenu) return;
+    const container = containerRef.current;
+    if (!container) return;
+
+    const dismissOutside = (event: MouseEvent) => {
+      if (!(event.target instanceof Element)) return;
+      const menu = event.target.closest('[data-player-quick-menu]');
+      if (menu && container.contains(menu)) return;
+      setQuickMenu(null);
+      if (container.contains(event.target) && event.target.closest('.player-media-stack')) {
+        event.stopPropagation();
+      }
+    };
+    const dismissOnEscape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      const trigger = container.querySelector<HTMLButtonElement>(`[data-player-quick-menu="${quickMenu}"] > button`);
+      if (container.contains(document.activeElement)) trigger?.focus();
+      setQuickMenu(null);
+    };
+
+    document.addEventListener('click', dismissOutside, true);
+    document.addEventListener('keydown', dismissOnEscape, true);
+    return () => {
+      document.removeEventListener('click', dismissOutside, true);
+      document.removeEventListener('keydown', dismissOnEscape, true);
+    };
+  }, [quickMenu]);
 
   const hideCursorSoon = useCallback(() => {
     if (cursorTimerRef.current) clearTimeout(cursorTimerRef.current);
@@ -503,19 +545,27 @@ function BuiltinVideoPlayer({
     sourceKey: currentSource?.url || "",
     settings,
     setCurrentSubtitle,
+    onManualSubtitle,
     setCustomSubtitles,
     setSubtitleBlobs,
   });
 
   const [internalAssSubtitle, setInternalAssSubtitle] = useState<ExternalSubtitle | null>(null);
-  const assSubtitle = useAssSubtitle(currentSubtitle.startsWith('internal:') ? (internalAssSubtitle ? [internalAssSubtitle] : []) : allRenderedSubtitles, currentSubtitle.startsWith('internal:') ? 'auto' : currentSubtitle, headers?.Referer, headers?.['User-Agent']);
+  const assSubtitle = useAssSubtitle(currentSubtitle.startsWith('internal:') ? (internalAssSubtitle ? [internalAssSubtitle] : []) : allRenderedSubtitles, currentSubtitle.startsWith('internal:') ? 'auto' : currentSubtitle, headers?.Referer, headers?.['User-Agent'], settings);
+  const bitmapSubtitle = currentSubtitle.startsWith('internal:') ? internalAssSubtitle?.bitmap : selectedBitmapSubtitle(allRenderedSubtitles, currentSubtitle);
 
   // Custom subtitle rendering: tracks run in "hidden" mode, we paint the active
   // cues ourselves so color/opacity/outline/position are styleable and sit above
   // the Anime4K canvas. Re-scan when the source or subtitle selection changes.
+  useSingleSubtitleTrack(videoRef, currentSubtitle, currentSource?.url || '', subtitleBlobs);
+  const pickSubtitle = useCallback((choice: string) => {
+    onManualSubtitle(choice);
+    handleSubtitleChange(choice);
+  }, [onManualSubtitle, handleSubtitleChange]);
+
   const activeCueLines = useActiveCues(videoRef, `${currentSource?.url || ""}|${currentSubtitle}`, settings.subtitleOffset);
   useSubtitlePretranslation(videoRef, `${currentSource?.url || ""}|${currentSubtitle}`);
-  const translatedCues = useSubtitleTranslation(activeCueLines);
+  const translatedCues = useSubtitleTranslation(activeCueLines, (currentSource?.url || "") + "|" + currentSubtitle);
   const displayCueLines =
     translatedCues.lines && translatedCues.lines.length === activeCueLines.length
       ? translatedCues.lines
@@ -537,18 +587,19 @@ function BuiltinVideoPlayer({
   useAmbientMode(videoRef, ambientCanvasRef, settings.ambientMode, isPlaying);
 
   const handleInternalSubtitleLoad = useCallback(
-    async (trackId: number) => {
+    async (trackId: number, manual = true) => {
       const video = videoRef.current;
       if (!video) return;
 
       const runtime = (window as any).tatakaiRuntime;
       if (!runtime?.extractSubtitle) {
-        toast.error(t('player.internalSubUnavailable'));
+        if (manual) toast.error(t('player.internalSubUnavailable'));
         return;
       }
 
       const sub = internalSubtitles.find((s) => s.id === trackId);
       if (!sub) return;
+      const request = ++subtitleRequest.current;
 
       const sessionId = new URLSearchParams(window.location.search).get("sessionId");
       const isTorrentSource = Boolean(
@@ -568,14 +619,17 @@ function BuiltinVideoPlayer({
         // fall back to stream URL
       }
 
-      toast.loading(t('player.internalSubLoading', { label: sub.label || sub.lang }), { id: "internal-sub-load" });
+      if (request !== subtitleRequest.current) return;
+      if (manual) toast.loading(t('player.internalSubLoading', { label: sub.label || sub.lang }), { id: "internal-sub-load" });
 
       try {
-        const result = await runtime.extractSubtitle(probeUrl, trackId, { format: /^(ass|ssa)$/i.test(sub.codec || '') ? 'ass' : 'vtt', fonts: true });
+        const bitmap = /^(hdmv_pgs_subtitle|dvd_subtitle|pgssub|dvdsub)$/i.test(sub.codec || '');
+        const result = await runtime.extractSubtitle(probeUrl, trackId, { format: bitmap ? 'mks' : /^(ass|ssa)$/i.test(sub.codec || '') ? 'ass' : 'vtt', fonts: true });
+        if (request !== subtitleRequest.current) return;
         toast.dismiss("internal-sub-load");
 
         if (!result?.success || !result?.url) {
-          toast.error(result?.error || t('player.internalSubExtractFailed'));
+          if (manual) toast.error(result?.error || t('player.internalSubExtractFailed'));
           return;
         }
 
@@ -590,6 +644,14 @@ function BuiltinVideoPlayer({
           subtitleUrl = `file:///${subtitleUrl.replace(/\\/g, "/")}`;
         }
 
+        if (bitmap) {
+          setInternalAssSubtitle({ lang: sub.lang, url: subtitleUrl, bitmap: { url: subtitleUrl, format: 'matroska' } });
+          for (const track of Array.from(video.textTracks)) track.mode = 'disabled';
+          if (manual) manualSubtitle.current = 'internal:' + trackId;
+          setCurrentSubtitle('internal:' + trackId);
+          return;
+        }
+
         // Fetch and convert the subtitle to a blob URL
         let text: string;
         if (subtitleUrl.startsWith("data:")) {
@@ -601,6 +663,7 @@ function BuiltinVideoPlayer({
           if (!res.ok) throw new Error(uiI18n.t('app.http_i18n_value_0_63a176f2', { value0: res.status }));
           text = await res.text();
         }
+        if (request !== subtitleRequest.current) return;
         const prepared = prepareSubtitle(text);
         setInternalAssSubtitle(prepared.assContent ? {url: subtitleUrl, lang: sub.lang, assContent: prepared.assContent, fonts: result.fonts || []} : null);
         const blob = new Blob([prepared.vtt], { type: "text/vtt" });
@@ -625,6 +688,7 @@ function BuiltinVideoPlayer({
         trackEl.srclang = sub.lang || "und";
         trackEl.src = blobUrl;
         trackEl.dataset.internal = "true";
+        trackEl.dataset.subtitleSelection = "internal:" + trackId;
         video.appendChild(trackEl);
 
         // Activate it. "hidden" so SubtitleOverlay renders it (see useActiveCues)
@@ -640,11 +704,13 @@ function BuiltinVideoPlayer({
           }
         }
 
-        setCurrentSubtitle(`internal:${trackId}`);
-        toast.success(t('player.internalSubLoaded', { label: sub.label || sub.lang }));
+        if (manual) manualSubtitle.current = "internal:" + trackId;
+        setCurrentSubtitle("internal:" + trackId);
+        if (manual) toast.success(t('player.internalSubLoaded', { label: sub.label || sub.lang }));
       } catch (err: any) {
+        if (request !== subtitleRequest.current) return;
         toast.dismiss("internal-sub-load");
-        toast.error(err?.message || t('player.internalSubLoadFailed'));
+        if (manual) toast.error(err?.message || t('player.internalSubLoadFailed'));
       }
     },
     [videoRef, internalSubtitles, currentSource?.url, currentSource?.sourceType, currentSource?.isM3U8, setCurrentSubtitle, t],
@@ -664,13 +730,18 @@ function BuiltinVideoPlayer({
     handleSubtitleChange,
   });
 
+  const internalProbeSource = useRef('');
+  const updateInternalSubtitles = useCallback((tracks: InternalSubtitleTrack[]) => {
+    internalProbeSource.current = currentSource?.url || '';
+    setInternalSubtitles(tracks);
+  }, [currentSource?.url]);
   const { triggerMediaProbe } = useMediaProbe({
     videoRef,
     currentSource,
     isNative,
     torrentStats,
     setAudioTracks,
-    setInternalSubtitles,
+    setInternalSubtitles: updateInternalSubtitles,
   });
 
   const autoAudioSource = useRef<string>();
@@ -681,7 +752,7 @@ function BuiltinVideoPlayer({
     if (!url || settings.audioLanguage === 'auto' || !audioTracks.length) return;
     const key = `${url}:${settings.audioLanguage}`;
     if (appliedAudioPreference.current === key) return;
-    const preferred = audioTracks.find(track => normalizeTrackLanguage(track.lang) === settings.audioLanguage);
+    const preferred = preferredAudioTrack(audioTracks, settings.audioLanguage);
     if (!preferred) return;
     appliedAudioPreference.current = key;
     if (preferred.id !== currentAudioTrack) handleAudioTrackChange(preferred.id);
@@ -717,8 +788,6 @@ function BuiltinVideoPlayer({
   // Subtitle apply state ref
   // ---------------------------------------------------------------------------
 
-  const subtitleApplyStateRef = useRef<{ lang: string; selectedIndex: number; trackCount: number } | null>(null);
-  const subtitleTrackSignatureRef = useRef<string>("");
   const autoSkippedWindowRef = useRef<string | null>(null);
   const manualRetryLockUntilRef = useRef(0);
   // Timestamp until which code-4 errors are ignored. Set whenever we
@@ -881,34 +950,38 @@ function BuiltinVideoPlayer({
   // Subtitle change on settings change
   // ---------------------------------------------------------------------------
 
-  const syncedSubtitlePrefRef = useRef<string | null>(null);
-  useEffect(() => {
-    // Re-apply the language preference only when its value actually changes.
-    // This effect also re-ran whenever `handleSubtitleChange` was re-created
-    // (e.g. every time a subtitle blob finished loading), which silently
-    // reverted the subtitle the user had picked mid-episode.
-    if (syncedSubtitlePrefRef.current === settings.subtitleLanguage) return;
-    syncedSubtitlePrefRef.current = settings.subtitleLanguage;
-    handleSubtitleChange(settings.subtitleLanguage);
-  }, [settings.subtitleLanguage, handleSubtitleChange]);
-
-  // Reset subtitle state on source change
-  const subtitleKey = [...(subtitles || []), ...(customSubtitles || [])]
-    ?.map((s) => `${String(s.url || "").trim()}|${String(s.lang || "").trim()}|${String(s.label || "").trim()}`)
-    .join("|") ?? "";
   const sourceKey = currentSource?.url || "";
-
+  const mediaEpisode = episodeId || String(episodeNumber || '');
+  const subtitleContext = useRef({ mediaEpisode, sourceKey, preference: settings.subtitleLanguage });
   useEffect(() => {
-    subtitleApplyStateRef.current = null;
-    subtitleTrackSignatureRef.current = "";
-  }, [subtitleKey, sourceKey]);
+    const previous = subtitleContext.current;
+    if (previous.mediaEpisode !== mediaEpisode || previous.preference !== settings.subtitleLanguage) {
+      manualSubtitle.current = undefined;
+      subtitleRequest.current += 1;
+      toast.dismiss('internal-sub-load');
+    }
+    if (previous.sourceKey !== sourceKey) {
+      subtitleRequest.current += 1;
+      toast.dismiss('internal-sub-load');
+      if (manualSubtitle.current?.startsWith('internal:')) manualSubtitle.current = undefined;
+      setInternalAssSubtitle(null);
+      for (const track of Array.from(videoRef.current?.querySelectorAll('track[data-internal="true"]') || [])) track.remove();
+    }
+    subtitleContext.current = { mediaEpisode, sourceKey, preference: settings.subtitleLanguage };
+    handleSubtitleChange(manualSubtitle.current ?? settings.subtitleLanguage);
+  }, [mediaEpisode, sourceKey, settings.subtitleLanguage, handleSubtitleChange]);
 
+  const autoInternalSubtitle = useRef('');
   useEffect(() => {
-    // A source switch invalidates the previous source's selection key. Resolve
-    // from the language preference instead, so the menus and the player
-    // re-establish the selection on the new track list.
-    setCurrentSubtitle(settings.subtitleLanguage);
-  }, [sourceKey, settings.subtitleLanguage, setCurrentSubtitle]);
+    if (manualSubtitle.current || !sourceKey || internalProbeSource.current !== sourceKey ||
+      allRenderedSubtitles.length || settings.subtitleLanguage === 'off') return;
+    const track = getPreferredInternalSubtitleTrack(internalSubtitles, settings.subtitleLanguage);
+    if (!track) return;
+    const attempt = `${mediaEpisode}|${sourceKey}|${settings.subtitleLanguage}|${track.id}`;
+    if (attempt === autoInternalSubtitle.current) return;
+    autoInternalSubtitle.current = attempt;
+    void handleInternalSubtitleLoad(track.id, false);
+  }, [mediaEpisode, sourceKey, allRenderedSubtitles.length, settings.subtitleLanguage, internalSubtitles, handleInternalSubtitleLoad]);
 
   // ---------------------------------------------------------------------------
   // Skip times
@@ -1572,6 +1645,7 @@ function BuiltinVideoPlayer({
   return (
     <div
       ref={containerRef}
+      data-playback-diagnostics-host="Tatakai"
           className={`relative aspect-video min-h-[12rem] bg-black rounded-xl md:rounded-2xl overflow-hidden group touch-manipulation video-player-container video-player-modern ${isFullscreen ? "is-player-fullscreen" : ""} ${!isMobile && cursorIdle ? "cursor-none" : ""}`}
       onMouseMove={!isMobile ? handleContainerMouseMove : undefined}
       onMouseLeave={() => !isMobile && isPlaying && setControlsVisible(false)}
@@ -1620,7 +1694,7 @@ function BuiltinVideoPlayer({
         onLongPressEnd={handleLongPressSpeedEnd}
       >
         <DoubleTapSeek
-          onSeek={(direction) => skip(direction === "forward" ? 10 : -10)}
+          onSeek={(direction) => { if (!quickMenu) skip(direction === "forward" ? 10 : -10); }}
         >
           {/* Video Element */}
           <video
@@ -1631,19 +1705,7 @@ function BuiltinVideoPlayer({
             {...(!isOffline ? { crossOrigin: "anonymous" } : {})}
             onClick={handleVideoClick}
           >
-            {(() => {
-              // Dedup by selection key (URL-based) before rendering tracks. The same
-              // subtitle often arrives from several providers; without this each copy
-              // became a <track> sharing one key, so multiple `default` tracks showed
-              // at once and stacked identical lines on screen.
-              const seenTrackKeys = new Set<string>();
-              return allRenderedSubtitles.filter((sub, idx) => {
-                const key = getSubtitleSelectionKey(sub, idx);
-                if (seenTrackKeys.has(key)) return false;
-                seenTrackKeys.add(key);
-                return true;
-              });
-            })().map((sub, idx) => {
+            {allRenderedSubtitles.map((sub, idx) => {
               const subtitleSelectionKey = getSubtitleSelectionKey(sub, idx);
               const subtitleSourceUrl = String(sub.url || "").trim();
               if (!subtitleSourceUrl) return null;
@@ -1666,15 +1728,9 @@ function BuiltinVideoPlayer({
                   key={subtitleSelectionKey}
                   kind="subtitles"
                   src={src}
-                  srcLang={
-                    sub.lang === "custom"
-                      ? "und"
-                      : String(sub.lang || "").slice(0, 2) || "und"
-                  }
+                  srcLang={normalizeTrackLanguage(sub.lang)}
                   label={sub.label || sub.lang}
-                  default={
-                    currentSubtitle !== "off" && currentSubtitle === subtitleSelectionKey
-                  }
+                  data-subtitle-selection={subtitleSelectionKey}
                 />
               );
             })}
@@ -1752,9 +1808,10 @@ function BuiltinVideoPlayer({
 
       {/* Custom subtitle overlay — paints active cues above the Anime4K canvas,
           fully styled from user settings (color/opacity/outline/position). */}
-      <AssSubtitleOverlay videoRef={videoRef} subtitle={assSubtitle} offset={settings.subtitleOffset} mediaKey={currentSource?.url} />
+      <AssSubtitleOverlay videoRef={videoRef} subtitle={bitmapSubtitle || translatedCues.lines ? null : assSubtitle} offset={settings.subtitleOffset} mediaKey={currentSource?.url} />
+      <BitmapSubtitleOverlay videoRef={videoRef} source={bitmapSubtitle} offset={settings.subtitleOffset} mediaKey={currentSource?.url} />
       <SubtitleOverlay
-        lines={assSubtitle ? [] : displayCueLines}
+        lines={currentSubtitle === "off" || bitmapSubtitle || (assSubtitle && !translatedCues.lines) ? [] : displayCueLines}
         settings={settings}
         controlsVisible={getShowControls()}
       />
@@ -1785,7 +1842,7 @@ function BuiltinVideoPlayer({
       {/* Controls Overlay */}
       <div
         ref={controlsOverlayRef}
-        className={`absolute inset-x-0 bottom-0 video-controls-gradient px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-6 sm:p-4 md:p-5 transition-all duration-300 ${getShowControls()
+        className={`absolute inset-x-0 bottom-0 video-controls-gradient px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-6 sm:p-4 md:p-5 transition-all duration-300 ${(quickMenu || getShowControls())
             ? "opacity-100 translate-y-0"
             : "opacity-0 translate-y-4 pointer-events-none"}`}
       >
@@ -1898,13 +1955,9 @@ function BuiltinVideoPlayer({
               currentInternalSubtitleTrackId={currentInternalSubtitleTrackId}
               subtitleBlobs={subtitleBlobs}
               visibleSubtitleOptions={visibleSubtitleOptions}
-              showSubtitleMenu={showSubtitleMenu}
-              onToggleMenu={() => {
-                setShowSubtitleMenu(!showSubtitleMenu);
-                setShowAudioMenu(false);
-                setShowSettings(false);
-              }}
-              onSubtitleChange={handleSubtitleChange}
+              showSubtitleMenu={quickMenu === 'subtitles'}
+              onToggleMenu={() => setQuickMenu(menu => menu === 'subtitles' ? null : 'subtitles')}
+              onSubtitleChange={pickSubtitle}
               onInternalSubtitleChange={handleInternalSubtitleLoad}
               onCustomUpload={handleCustomSubtitleUpload}
             />
@@ -1912,26 +1965,18 @@ function BuiltinVideoPlayer({
             <AudioTrackSelector
               audioTracks={audioTracks}
               currentAudioTrack={currentAudioTrack}
-              showAudioMenu={showAudioMenu}
-              onToggleMenu={() => {
-                setShowAudioMenu(!showAudioMenu);
-                setShowSubtitleMenu(false);
-                setShowSettings(false);
-              }}
+              showAudioMenu={quickMenu === 'audio'}
+              onToggleMenu={() => setQuickMenu(menu => menu === 'audio' ? null : 'audio')}
               onTrackChange={handleAudioTrackChange}
             />
 
             <SpeedSelector
               playbackRate={playbackRate}
-              showSettings={showSettings}
-              onToggleMenu={() => {
-                setShowSettings(!showSettings);
-                setShowSubtitleMenu(false);
-                setShowAudioMenu(false);
-              }}
+              showSettings={quickMenu === 'speed'}
+              onToggleMenu={() => setQuickMenu(menu => menu === 'speed' ? null : 'speed')}
               onRateChange={(rate) => {
                 handlePlaybackRateChange(rate);
-                setShowSettings(false);
+                setQuickMenu(null);
               }}
             />
 
@@ -1991,7 +2036,7 @@ function BuiltinVideoPlayer({
               />
             )}
 
-            {/* Picture-in-Picture temporarily disabled (see useVideoPiP). */}
+            {!isTV() && !isFullscreen && <MiniplayerButton active={isMini} onClick={toggleMini} className="p-2" />}
 
             <FullscreenButton isFullscreen={isFullscreen} onToggle={toggleFullscreen} />
           </div>
@@ -2004,7 +2049,7 @@ function BuiltinVideoPlayer({
         portalContainer={isFullscreen ? containerRef.current : undefined}
         onClose={() => setShowSettingsPanel(false)}
         currentSubtitle={currentSubtitle}
-        onSubtitleChange={handleSubtitleChange}
+        onSubtitleChange={pickSubtitle}
         availableSubtitles={visibleSubtitleOptions.map(({ sub, index }) => ({
           lang: sub.lang,
           label: sub.label || sub.lang,

@@ -1,3 +1,7 @@
+import { PageLoader } from '@/components/layout/PageLoader';
+import { useAppThemePresentation } from '@/hooks/ui/useAppThemePresentation';
+import { CinemaLoading } from '@/themes/cinema/CinemaLoading';
+import { CinemaReadingHero } from '@/themes/cinema/CinemaReadingHero';
 import { DetailTag, DetailTooltip } from '@/components/media/DetailTooltip';
 import { useRelationCovers } from '@/hooks/api/useRelationCovers';
 import { selectReadingTitle } from '@/lib/titleLanguage';
@@ -5,12 +9,16 @@ import '@/components/anime/detail-polish.css';
 import '@/components/layout/catalog-polish.css';
 import { TatakaiReadingViews } from '@/components/media/TatakaiReadingViews';
 import { useReadingViewTracker } from '@/hooks/user/useReadingViews';
+import { useRecordTitleVisit } from '@/hooks/user/useRecentTitleVisits';
 import { readingViewId } from '@/lib/readingViewId';
 import { MobileDetailQuickActions } from '@/components/anime/MobileDetailQuickActions';
 import '@/components/anime/mobile-detail.css';
 import type { CatalogDetailProps } from "@/components/extensions/CatalogSourceContext";
+import { RelatedReadingRecommendations, RelatedTitlePanel } from "@/components/media/RelatedTitlePanel";
+import { createRelatedTitle } from "@/lib/relatedTitle";
 import { ThemedSelect } from '@/components/ui/themed-select';
 import uiI18n from '@/lib/uiI18n';
+import { MediaPreviewButton } from '@/components/media/MediaPreviewButton';
 import { useUiTranslation } from '@/hooks/ui/useUiTranslation';
 import { SourceDebug } from '@/components/extensions/SourceDebug';
 import { ExtensionRequired } from '@/components/extensions/ExtensionRequired';
@@ -37,7 +45,6 @@ import { Background } from "@/components/layout/Background";
 import { Sidebar } from "@/components/layout/Sidebar";
 import { MobileNav } from "@/components/layout/MobileNav";
 import { GlassPanel } from "@/components/ui/GlassPanel";
-import { Skeleton } from "@/components/ui/skeleton-custom";
 import { UnifiedMediaCard, type UnifiedMediaCardProps } from "@/components/UnifiedMediaCard";
 import { Comments } from "@/components/comments/Comments";
 import { AddToPlaylistButton } from "@/components/playlist/AddToPlaylistButton";
@@ -205,6 +212,7 @@ type ChapterSortMode = "newest" | "oldest";
 const CHAPTERS_PER_GROUP = 25;
 
 export default function NovelPage({ catalogId, sourceContext }: CatalogDetailProps = {}) {
+  const cinema = useAppThemePresentation() === 'cinema';
   useUiTranslation();
   const { novelId: routeId } = useParams<{ novelId: string }>();
   const novelId = catalogId || routeId;
@@ -644,6 +652,11 @@ export default function NovelPage({ catalogId, sourceContext }: CatalogDetailPro
 
   const info = (novelData as any)?.detail;
   useReadingViewTracker('novel',readingViewId(novelId,(info as any)?.anilistId),!!info&&!loadingInfo);
+  useRecordTitleVisit(
+    !sourceContext && !error && !loadingInfo ? selectReadingTitle(info) : undefined,
+    info?.coverImage,
+    inferMangaAdultFlag(info),
+  );
 
   const displayTitle =
     selectReadingTitle(info) ||
@@ -728,13 +741,13 @@ export default function NovelPage({ catalogId, sourceContext }: CatalogDetailPro
 
   // AniList's crowd-curated picks for this title (mirror-proxied, never direct).
   const includeAdultRecs = !!contentSafetySettings?.showAdultEverywhere;
-  const { recommendations: anilistNovelRecs } = useAniListRecommendations(info?.anilistId, {
+  const { recommendations: anilistNovelRecs, isLoading: loadingAniListRecommendations } = useAniListRecommendations(info?.anilistId, {
     mediaType: "MANGA",
     includeAdult: includeAdultRecs,
     limit: isMobileViewport ? 12 : 24,
   });
   // The app's own personalized novel engine (same source as the Recommendations page).
-  const { recommendations: novelEngineRecs } = useNovelRecommendationEngine({ limit: isMobileViewport ? 12 : 24 });
+  const { recommendations: novelEngineRecs, isLoading: loadingPersonalizedRecommendations } = useNovelRecommendationEngine({ limit: isMobileViewport ? 12 : 24 });
 
   // Merge AniList (primary) + engine (personalized) + search (fallback), deduped
   // and with the current title removed.
@@ -790,31 +803,7 @@ export default function NovelPage({ catalogId, sourceContext }: CatalogDetailPro
     return out.slice(0, isMobileViewport ? 10 : 16);
   }, [anilistNovelRecs, novelEngineRecs, recommendationCards, info?.anilistId, info?.malId, novelId, includeAdultRecs, isMobileViewport]);
 
-  if (loadingInfo) {
-    return (
-      <div className="min-h-screen bg-background text-foreground">
-        {!isNative && <Background quiet />}
-        {showSidebar && <Sidebar />}
-        <main className={cn("relative z-10 py-6 max-w-[1600px] mx-auto", isDesktopApp ? "p-6" : "pl-6 md:pl-32 pr-6")}>
-          <div className="space-y-8">
-            <Skeleton className="h-8 w-32" />
-            <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-              <Skeleton className="aspect-[2/3] rounded-3xl" />
-              <div className="lg:col-span-2 space-y-4">
-                <Skeleton className="h-12 w-3/4" />
-                <Skeleton className="h-24 w-full" />
-                <div className="flex gap-4">
-                  <Skeleton className="h-14 w-40 rounded-full" />
-                  <Skeleton className="h-14 w-14 rounded-full" />
-                </div>
-              </div>
-            </div>
-          </div>
-        </main>
-        <MobileNav />
-      </div>
-    );
-  }
+  if (loadingInfo) return <PageLoader />;
 
   if (error || !info) {
     return (
@@ -968,6 +957,382 @@ export default function NovelPage({ catalogId, sourceContext }: CatalogDetailPro
       ? (info.score / 10).toFixed(1)
       : null;
 
+  const chapterSection = (
+    <div id="novel-chapters-section" className="detail-entry-section">
+    {sourceContext ? sourceContext.entries : (<section>
+      <div className="mb-4 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h3 className="font-display text-xl md:text-2xl font-medium flex items-center gap-2">
+            <Layers className="w-5 h-5 text-primary" />
+            {uiI18n.t('app.chapters_034e2733')}
+          </h3>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button size="sm" variant="outline" disabled={checkingChapters}
+              onClick={() => fullScanForNovel === novelId ? void recheckChapters() : setFullScanForNovel(novelId || null)}
+              className="min-h-11 md:min-h-0 h-8 text-xs">
+              {checkingChapters ? uiI18n.t('app.checking_sources_17451181') : uiI18n.t('app.check_all_sources_7b5bc3b0')}
+            </Button>
+            <Button
+              size="sm"
+              onClick={() => setShowNovelDownload(true)}
+              disabled={chapters.length === 0}
+              className="min-h-11 md:min-h-0 h-8 gap-1.5 rounded-lg  text-xs font-medium"
+            >
+              <Download className="w-3.5 h-3.5" />
+              {uiI18n.t('app.download_all_d69edf7c')}
+            </Button>
+            <label className="text-xs font-medium normal-case tracking-normal text-muted-foreground">
+              {uiI18n.t('app.sort_by_a2a5bdec')}
+            </label>
+            <ThemedSelect
+              aria-label={uiI18n.t('app.sort_by_a2a5bdec')}
+              value={chapterSortMode}
+              onChange={(event) => setChapterSortMode(event.target.value as ChapterSortMode)}
+              className="min-h-11 md:min-h-0 rounded-lg border border-white/10 bg-background/70 px-2.5 py-1.5 text-sm md:text-xs font-medium"
+            >
+              <option value="oldest">{uiI18n.t('app.oldest_first_6a99c65c')}</option>
+              <option value="newest">{uiI18n.t('app.newest_first_f5ec7772')}</option>
+            </ThemedSelect>
+            {(!cinema || !isChapterListLoading) && <span className={cn("text-sm font-medium text-muted-foreground", !cinema && "bg-muted px-3 py-1 rounded-full")}>
+              {isChapterListLoading
+                ? uiI18n.t('common.loading')
+                : hasChapterFilters
+                  ? uiI18n.t('app.i18n_value_0_of_i18n_value_1_matches_af8631d0', { value0: filteredDisplayChapters.length, value1: displayChapters.length })
+                  : uiI18n.t('app.i18n_value_0_available_af551792', { value0: displayChapters.length })}
+            </span>}
+          </div>
+        </div>
+
+        <div className="flex flex-col gap-2 md:flex-row md:items-center">
+          <div className="relative flex-1 min-w-0">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+            <input
+              type="search"
+              aria-label={uiI18n.t('app.search_chapter_number_title_translator_f6dd9d48')}
+              value={chapterSearchTerm}
+              onChange={(event) => setChapterSearchTerm(event.target.value)}
+              placeholder={uiI18n.t('app.search_chapter_number_title_translator_f6dd9d48')}
+              className="w-full rounded-xl border border-white/10 bg-background/70 pl-9 pr-3 py-2 min-h-11 text-base md:text-sm font-medium text-foreground focus:border-primary/50 focus:outline-none"
+            />
+          </div>
+
+          {volumeSections.length > 0 && (
+            <div className="flex items-center gap-2">
+              <label className="text-xs font-medium normal-case tracking-normal text-muted-foreground">
+                {uiI18n.t('app.book_volume')}
+              </label>
+              <ThemedSelect
+                aria-label={uiI18n.t('app.book_volume')}
+                value={selectedVolumeFilter == null ? "all" : String(selectedVolumeFilter)}
+                onChange={(event) => {
+                  const nextValue = event.target.value;
+                  if (nextValue === "all") {
+                    setSelectedVolumeFilter(null);
+                    return;
+                  }
+
+                  setSelectedVolumeFilter(Number(nextValue));
+                  setChapterSearchTerm("");
+                }}
+                className="min-h-11 md:min-h-0 rounded-lg border border-white/10 bg-background/70 px-2.5 py-1.5 text-sm md:text-xs font-medium"
+              >
+                <option value="all">{uiI18n.t('app.all_volumes_d12fdd83')}</option>
+                {volumeSections.map((volumeItem) => (
+                  <option key={`volume-filter-${volumeItem.volume}`} value={volumeItem.volume}>
+                    {uiI18n.t('app.book_volume')} {volumeItem.volume}
+                  </option>
+                ))}
+              </ThemedSelect>
+            </div>
+          )}
+
+          {(chapterSearchTerm.trim().length > 0 || selectedVolumeFilter != null) && (
+            <button
+              onClick={() => {
+                setChapterSearchTerm("");
+                setSelectedVolumeFilter(null);
+              }}
+              className="min-h-11 md:min-h-0 rounded-lg border border-white/15 bg-white/5 px-3 py-1.5 text-xs font-medium normal-case tracking-normal hover:bg-white/10 transition-colors"
+            >
+              {uiI18n.t('app.clear_719ea396')}
+            </button>
+          )}
+        </div>
+
+      <div className="space-y-1 md:hidden">
+        <label className="mb-1 block text-xs font-medium normal-case tracking-normal text-muted-foreground">
+          {uiI18n.t('app.preferred_translator_1225eea2')}
+        </label>
+        <ThemedSelect
+          aria-label={uiI18n.t('app.preferred_translator_1225eea2')}
+          value={preferredProvider}
+          onChange={(event) => setPreferredProvider(event.target.value)}
+          className="w-full rounded-xl border border-white/10 bg-background/70 px-3 py-2 min-h-11 text-base font-medium text-foreground focus:border-primary/50 focus:outline-none"
+        >
+          <option value="auto">{uiI18n.t('app.auto_best_source_per_chapter_922dc680')}</option>
+          {providerOptions.map((provider) => (
+            <option key={provider} value={provider}>
+              {chapters.flatMap(ch => ch.sources || []).find(s => s.provider === provider)?.providerName || provider}
+            </option>
+          ))}
+        </ThemedSelect>
+      </div>
+
+        {hasChapterGroups && (
+          <div className="detail-entry-groups flex flex-wrap gap-2">
+            {chapterGroups.map((group, index) => {
+              const range = chapterGroupRanges[index] || { start: 1, end: group.length };
+              const isActiveGroup = index === activeChapterGroup;
+
+              return (
+                <DetailTooltip key={`chapter-group-${range.start}-${range.end}-${index}`} content={uiI18n.t('app.i18n_value_0_chapters_6744ce28', { value0: group.length })}>
+                  <button aria-label={uiI18n.t('app.i18n_value_0_chapters_6744ce28', { value0: group.length })}
+                    onClick={() => setSelectedChapterGroup(index)}
+                    aria-pressed={isActiveGroup}
+                    className={cn(
+                      "px-3 py-1.5 rounded-full text-xs font-medium border transition-colors",
+                      isActiveGroup
+                        ? "bg-primary text-primary-foreground border-primary"
+                        : "bg-white/5 text-muted-foreground border-white/10 hover:bg-white/10 hover:text-foreground",
+                    )}
+                  >
+                    {range.start}-{range.end}
+                  </button>
+                </DetailTooltip>
+              );
+            })}
+          </div>
+        )}
+
+        {hasChapterGroups && (
+          <p className="text-xs text-muted-foreground">
+            {(() => {
+              const activeRange = chapterGroupRanges[activeChapterGroup];
+              if (!activeRange) return `Showing ${filteredDisplayChapters.length} chapters`;
+              return `Showing chapters ${activeRange.start}-${activeRange.end} of ${filteredDisplayChapters.length}`;
+            })()}
+          </p>
+        )}
+      </div>
+
+      {isChapterListLoading && cinema ? <CinemaLoading label={uiI18n.t('app.loading_chapters_6e009b7e')} /> : isChapterListLoading ? (
+        <GlassPanel quiet className="p-8">
+          <div className="flex items-center justify-center gap-2 text-muted-foreground">
+            <Loader2 className="w-4 h-4 animate-spin" />
+            <span>{uiI18n.t('app.loading_chapters_6e009b7e')}</span>
+          </div>
+        </GlassPanel>
+      ) : filteredDisplayChapters.length > 0 ? (
+        <div className="flex flex-col gap-2">
+          {chapterCards.map((chapter) => (
+            <div key={`${chapter.canonicalOrder}-${chapter.chapterNumber ?? "?"}`}>
+              <NovelChapterProviderRows
+                key={`${chapter.canonicalOrder}-${chapter.chapterNumber ?? "?"}`}
+                chapter={{
+                  chapterNumber: chapter.chapterNumber ?? null,
+                  chapterTitle: chapter.chapterTitle ?? null,
+                  sources: (chapter.sources || []).map((src) => ({
+                    provider: src.provider,
+                    providerName: src.providerName,
+                    chapterKey: src.chapterKey || "",
+                    providerChapterId: src.providerChapterId || src.chapterKey || "",
+                    language: src.language ?? null,
+                    translator: src.translator ?? null,
+                  })),
+                }}
+                bestSource={getBestSource(chapter)}
+                preferredProvider={preferredProvider}
+                onNavigate={(provider, chapterKey) => {
+                  const src = chapter.sources?.find(
+                    (s) => s.provider === provider && s.chapterKey === chapterKey,
+                  );
+                  goToReader(
+                    chapter,
+                    src ?? { provider, chapterKey, providerChapterId: chapterKey, language: null, translator: null, releaseDate: null },
+                    0,
+                  );
+                }}
+              />
+            </div>
+          ))}
+        </div>
+      ) : (
+        <GlassPanel quiet className="p-8 text-center">
+          <p className="text-muted-foreground">
+            {sortedChapters.length === 0
+              ? uiI18n.t('app.no_chapters_available_yet_89eae277')
+              : hasChapterFilters
+                ? uiI18n.t('app.no_chapters_match_your_current_filters_or_search_5adc1f8d')
+                : uiI18n.t('app.no_chapters_match_the_selected_translator_filter_b3dd5c5d')}
+          </p>
+          {sortedChapters.length === 0 && (
+            <div className="mt-4 text-left">
+              <ExtensionRequired kind="novel" />
+              <NovelDiagnostics anilistId={typeof info.anilistId === "number" ? info.anilistId : null} title={novelSearchTitle} />
+            </div>
+          )}
+        </GlassPanel>
+      )}
+    </section>)}
+    </div>
+  );
+  const readingActions = (
+    <div className={cinema ? "cinema-actions cinema-reading-actions" : "flex flex-wrap items-center gap-3"}>
+      {sourceContext?.actions}
+      <button
+        onClick={handleReadNow}
+        disabled={sourceContext ? !sourceContext.canOpen : sortedChapters.length === 0}
+        className={cinema ? "cinema-primary" : "hidden md:flex items-center justify-center gap-2 bg-primary text-primary-foreground px-8 py-3.5 rounded-xl font-medium hover:brightness-110 active:scale-95 transition-[color,background-color,border-color,opacity] shadow-lg shadow-primary/25 disabled:opacity-50 disabled:cursor-not-allowed group"}
+      >
+        <BookOpen className="w-5 h-5  transition-transform" />
+        {sourceContext ? (sourceContext.resume ? 'Continue reading' : 'Read now') : hasSavedProgress ? uiI18n.t('app.continue_reading_54800d4f') : uiI18n.t('app.read_from_chapter_1_8933469a')}
+      </button>
+      <AddToPlaylistButton
+        animeId={`novel:${String(info.anilistId || info.malId || novelId || "")}`}
+        animeName={displayTitle}
+        animePoster={info.coverImage || undefined}
+        mediaType="manga"
+        mediaFormat="novel"
+        className="h-auto border border-white/15 bg-white/5 text-foreground px-6 py-3.5 rounded-xl font-medium hover:bg-white/10 active:scale-95 transition-[color,background-color,border-color,opacity]"
+      />
+      <DetailTooltip content={uiI18n.t('app.download_chapters_for_offline_reading_a3dc5b8e')}>
+        <button aria-label={uiI18n.t('app.download_chapters_for_offline_reading_a3dc5b8e')}
+          onClick={() => setShowNovelDownload(true)}
+          disabled={sortedChapters.length === 0}
+          className="flex items-center justify-center gap-2 border border-white/15 bg-white/5 text-foreground px-6 py-3.5 rounded-xl font-medium hover:bg-white/10 active:scale-95 transition-[color,background-color,border-color,opacity] disabled:opacity-50 disabled:cursor-not-allowed"
+        >
+          <Download className="w-5 h-5" />
+          {uiI18n.t('app.download_a479c9c3')}
+        </button>
+      </DetailTooltip>
+      {!user ? (
+        <button
+          onClick={() => navigate("/auth")}
+          className="flex items-center justify-center gap-2 border border-white/15 bg-white/5 text-foreground px-6 py-3.5 rounded-xl font-medium hover:bg-white/10 active:scale-95 transition-[color,background-color,border-color,opacity]"
+        >
+          <BookmarkPlus className="w-5 h-5" />
+          {uiI18n.t('app.sign_in_for_library_e0c3c048')}
+        </button>
+      ) : (
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <button
+              disabled={addToReadlist.isPending || removeFromReadlist.isPending}
+              className="flex items-center justify-center gap-2 border border-white/15 bg-white/5 text-foreground px-6 py-3.5 rounded-xl font-medium hover:bg-white/10 active:scale-95 transition-[color,background-color,border-color,opacity] disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              {currentReadlistStatus ? <BookmarkCheck className="w-5 h-5 text-primary" /> : <BookmarkPlus className="w-5 h-5" />}
+              {currentReadlistLabel ?? uiI18n.t('app.add_to_library_84540e9d')}
+              <ChevronDown className="w-4 h-4 opacity-60" />
+            </button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="w-48">
+            {READLIST_STATUS_OPTIONS.map((option) => (
+              <DropdownMenuItem
+                key={option.value}
+                onClick={() => handleSetReadlistStatus(option.value)}
+                className={currentReadlistStatus === option.value ? "bg-primary/20" : ""}
+              >
+                {option.label}
+              </DropdownMenuItem>
+            ))}
+            {currentReadlistStatus && (
+              <>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem
+                  onClick={handleRemoveReadlist}
+                  className="text-destructive focus:text-destructive"
+                >
+                  {uiI18n.t('app.remove_from_library_a3c22664')}
+                </DropdownMenuItem>
+              </>
+            )}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      )}
+    </div>
+  );
+  const titleTools = (<>
+    {/* Provenance badge (all visitors) + admin edit button */}
+    <div className="flex flex-wrap items-center gap-2 mb-4">
+      {info.inDb ? (
+        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-500/15 text-emerald-400 text-xs font-medium">
+          <CheckCircle2 className="w-3.5 h-3.5" />
+          {uiI18n.t('app.in_tatakai_db_41c5d242')}
+        </span>
+      ) : (
+        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-muted text-muted-foreground text-xs font-medium">
+          <Database className="w-3.5 h-3.5" />
+          {uiI18n.t('app.not_in_db_yet_f43185d4')}
+        </span>
+      )}
+      {isAdmin && (
+        <Button
+          size="sm"
+          variant="outline"
+          className="h-7 gap-1.5 text-xs"
+          onClick={() => setEditOpen(true)}
+        >
+          <Pencil className="w-3.5 h-3.5" />
+          {uiI18n.t('app.edit_content_0eea86f9')}
+        </Button>
+      )}
+    </div>
+
+    {isAdmin && (
+      <ContentEditSheet                    open={editOpen}
+        onOpenChange={setEditOpen}
+        mediaType="manga"
+        title={displayTitle}
+        id={
+          (info.anilistId ? String(info.anilistId) : "") ||
+          info.tatakaiId ||
+          novelId ||
+          ""
+        }
+        initial={{
+          title_romaji: info.title?.romaji ?? "",
+          title_english: info.title?.english ?? "",
+          title_native: info.title?.native ?? "",
+          description: info.synopsis ?? "",
+          cover_image_large: info.coverImage ?? "",
+          cover_image_medium: info.coverImageMedium ?? "",
+          banner_image: info.bannerImage ?? "",
+          trailer_url: info.trailerUrl ?? "",
+          format: info.format ?? "NOVEL",
+          status: info.status ?? "",
+          country_of_origin: info.origin ?? "",
+          rating: info.rating ?? "",
+          chapters: info.totalChapters ?? "",
+          volumes: info.totalVolumes ?? "",
+          average_score: info.score ?? "",
+          mean_score: info.meanScore ?? "",
+          popularity: info.popularity ?? "",
+          favourites: info.favourites ?? "",
+          genres: (info.genres ?? []).join(", "),
+        } satisfies Partial<EditableColumns>}
+      />
+    )}
+
+    <NovelDownloadModal
+      isOpen={showNovelDownload}
+      onClose={() => setShowNovelDownload(false)}
+      novelId={String(novelId || "")}
+      chapters={chapters}
+      anilistId={Number(info.anilistId) || 0}
+      title={displayTitle}
+      posterUrl={coverImageSrc}
+      preferredProvider={preferredProvider}
+    />
+  </>);
+
+  const relatedTitle = createRelatedTitle({
+    kind: 'novel',
+    ids: [novelId, info.anilistId || info.malId],
+    anilistId: info.anilistId,
+    names: [info.canonicalTitle, info.title?.english, info.title?.romaji, info.title?.native],
+    includeNsfw: includeAdultRecs,
+  });
+
   return (
     <>
       <Helmet>
@@ -997,14 +1362,31 @@ export default function NovelPage({ catalogId, sourceContext }: CatalogDetailPro
         </script>
       </Helmet>
 
-      <div className="catalog-page detail-page min-h-screen bg-background text-foreground overflow-x-hidden selection:bg-primary/30">
-        {!isNative && <Background quiet />}
-        {showSidebar && <Sidebar />}
+      <div className={cn("min-h-screen bg-background text-foreground overflow-x-clip selection:bg-primary/30", !cinema && "catalog-page detail-page")}>
+        {!cinema && !isNative && <Background quiet />}
+        {!cinema && showSidebar && <Sidebar />}
 
-        <main className={cn(
+        <main className={cinema ? "cinema-page cinema-detail cinema-reading-detail relative z-10" : cn(
           "relative z-10 py-6 max-w-[1600px] mx-auto pb-24 lg:pb-6",
           isDesktopApp ? "px-4 pt-4" : "pl-6 md:pl-32 pr-6 pt-10"
         )}>
+          {cinema ? <CinemaReadingHero
+            kind="novel"
+            title={displayTitle}
+            poster={coverImageSrc}
+            fallbackPoster={rawCoverImage}
+            banner={bannerUrl || info.bannerImage}
+            description={info.synopsis}
+            rating={displayRating}
+            facts={[info.format, info.status, Boolean(info.totalChapters) && info.totalChapters + ' ' + uiI18n.t('app.chapters_034e2733')]}
+            genres={info.genres}
+            header={sourceContext?.header}
+            actions={readingActions}
+            tools={<>
+              <TatakaiReadingViews kind="novel" id={novelId} anilistId={info.anilistId} detail />
+              {titleTools}
+            </>}
+          /> : <>
           {/* Banner Image Background */}
           {bannerUrl && (
             <div className="absolute top-0 left-0 w-full h-[50vh] xl:h-[60vh] -z-10 overflow-hidden opacity-30 md:opacity-40">
@@ -1029,7 +1411,7 @@ export default function NovelPage({ catalogId, sourceContext }: CatalogDetailPro
 
           {/* Hero Section — AnimePage-aligned GlassPanel layout */}
           <div className="mobile-detail-hero grid grid-cols-1 lg:grid-cols-3 gap-8 mb-16 pt-4 md:pt-8">
-            <GlassPanel quiet className="mobile-detail-poster overflow-hidden mx-auto lg:mx-0 w-full max-w-[320px] lg:max-w-none">
+            <GlassPanel quiet className="mobile-detail-poster relative overflow-hidden mx-auto lg:mx-0 w-full max-w-[320px] lg:max-w-none">
               <img
                 src={coverImageSrc}
                 alt={displayTitle}
@@ -1045,6 +1427,7 @@ export default function NovelPage({ catalogId, sourceContext }: CatalogDetailPro
                   }
                 }}
               />
+              <MediaPreviewButton url={rawCoverImage || coverImageSrc} alt={displayTitle} />
             </GlassPanel>
 
             <div className="lg:col-span-2 space-y-6">
@@ -1062,77 +1445,7 @@ export default function NovelPage({ catalogId, sourceContext }: CatalogDetailPro
                   </button>
                 </MobileDetailQuickActions>
 
-                {/* Provenance badge (all visitors) + admin edit button */}
-                <div className="flex flex-wrap items-center gap-2 mb-4">
-                  {info.inDb ? (
-                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-500/15 text-emerald-400 text-xs font-medium">
-                      <CheckCircle2 className="w-3.5 h-3.5" />
-                      {uiI18n.t('app.in_tatakai_db_41c5d242')}
-                    </span>
-                  ) : (
-                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-muted text-muted-foreground text-xs font-medium">
-                      <Database className="w-3.5 h-3.5" />
-                      {uiI18n.t('app.not_in_db_yet_f43185d4')}
-                    </span>
-                  )}
-                  {isAdmin && (
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      className="h-7 gap-1.5 text-xs"
-                      onClick={() => setEditOpen(true)}
-                    >
-                      <Pencil className="w-3.5 h-3.5" />
-                      {uiI18n.t('app.edit_content_0eea86f9')}
-                    </Button>
-                  )}
-                </div>
-
-                {isAdmin && (
-                  <ContentEditSheet                    open={editOpen}
-                    onOpenChange={setEditOpen}
-                    mediaType="manga"
-                    title={displayTitle}
-                    id={
-                      (info.anilistId ? String(info.anilistId) : "") ||
-                      info.tatakaiId ||
-                      novelId ||
-                      ""
-                    }
-                    initial={{
-                      title_romaji: info.title?.romaji ?? "",
-                      title_english: info.title?.english ?? "",
-                      title_native: info.title?.native ?? "",
-                      description: info.synopsis ?? "",
-                      cover_image_large: info.coverImage ?? "",
-                      cover_image_medium: info.coverImageMedium ?? "",
-                      banner_image: info.bannerImage ?? "",
-                      trailer_url: info.trailerUrl ?? "",
-                      format: info.format ?? "NOVEL",
-                      status: info.status ?? "",
-                      country_of_origin: info.origin ?? "",
-                      rating: info.rating ?? "",
-                      chapters: info.totalChapters ?? "",
-                      volumes: info.totalVolumes ?? "",
-                      average_score: info.score ?? "",
-                      mean_score: info.meanScore ?? "",
-                      popularity: info.popularity ?? "",
-                      favourites: info.favourites ?? "",
-                      genres: (info.genres ?? []).join(", "),
-                    } satisfies Partial<EditableColumns>}
-                  />
-                )}
-
-                <NovelDownloadModal
-                  isOpen={showNovelDownload}
-                  onClose={() => setShowNovelDownload(false)}
-                  novelId={String(novelId || "")}
-                  chapters={chapters}
-                  anilistId={Number(info.anilistId) || 0}
-                  title={displayTitle}
-                  posterUrl={coverImageSrc}
-                  preferredProvider={preferredProvider}
-                />
+                {titleTools}
 
                 <div className="flex flex-wrap gap-3 mb-6">
                   {displayRating && (
@@ -1235,84 +1548,15 @@ export default function NovelPage({ catalogId, sourceContext }: CatalogDetailPro
                 )}
               </div>
 
-              <div className="flex flex-wrap items-center gap-3">
-                {sourceContext?.actions}
-                <button
-                  onClick={handleReadNow}
-                  disabled={sourceContext ? !sourceContext.canOpen : sortedChapters.length === 0}
-                  className="hidden md:flex items-center justify-center gap-2 bg-primary text-primary-foreground px-8 py-3.5 rounded-xl font-medium hover:brightness-110 active:scale-95 transition-[color,background-color,border-color,opacity] shadow-lg shadow-primary/25 disabled:opacity-50 disabled:cursor-not-allowed group"
-                >
-                  <BookOpen className="w-5 h-5  transition-transform" />
-                  {sourceContext ? (sourceContext.resume ? 'Continue reading' : 'Read now') : hasSavedProgress ? uiI18n.t('app.continue_reading_54800d4f') : uiI18n.t('app.read_from_chapter_1_8933469a')}
-                </button>
-                <AddToPlaylistButton
-                  animeId={`novel:${String(info.anilistId || info.malId || novelId || "")}`}
-                  animeName={displayTitle}
-                  animePoster={info.coverImage || undefined}
-                  mediaType="manga"
-                  mediaFormat="novel"
-                  className="h-auto border border-white/15 bg-white/5 text-foreground px-6 py-3.5 rounded-xl font-medium hover:bg-white/10 active:scale-95 transition-[color,background-color,border-color,opacity]"
-                />
-                <DetailTooltip content={uiI18n.t('app.download_chapters_for_offline_reading_a3dc5b8e')}>
-                  <button aria-label={uiI18n.t('app.download_chapters_for_offline_reading_a3dc5b8e')}
-                    onClick={() => setShowNovelDownload(true)}
-                    disabled={sortedChapters.length === 0}
-                    className="flex items-center justify-center gap-2 border border-white/15 bg-white/5 text-foreground px-6 py-3.5 rounded-xl font-medium hover:bg-white/10 active:scale-95 transition-[color,background-color,border-color,opacity] disabled:opacity-50 disabled:cursor-not-allowed"
-                  >
-                    <Download className="w-5 h-5" />
-                    {uiI18n.t('app.download_a479c9c3')}
-                  </button>
-                </DetailTooltip>
-                {!user ? (
-                  <button
-                    onClick={() => navigate("/auth")}
-                    className="flex items-center justify-center gap-2 border border-white/15 bg-white/5 text-foreground px-6 py-3.5 rounded-xl font-medium hover:bg-white/10 active:scale-95 transition-[color,background-color,border-color,opacity]"
-                  >
-                    <BookmarkPlus className="w-5 h-5" />
-                    {uiI18n.t('app.sign_in_for_library_e0c3c048')}
-                  </button>
-                ) : (
-                  <DropdownMenu>
-                    <DropdownMenuTrigger asChild>
-                      <button
-                        disabled={addToReadlist.isPending || removeFromReadlist.isPending}
-                        className="flex items-center justify-center gap-2 border border-white/15 bg-white/5 text-foreground px-6 py-3.5 rounded-xl font-medium hover:bg-white/10 active:scale-95 transition-[color,background-color,border-color,opacity] disabled:opacity-50 disabled:cursor-not-allowed"
-                      >
-                        {currentReadlistStatus ? <BookmarkCheck className="w-5 h-5 text-primary" /> : <BookmarkPlus className="w-5 h-5" />}
-                        {currentReadlistLabel ?? uiI18n.t('app.add_to_library_84540e9d')}
-                        <ChevronDown className="w-4 h-4 opacity-60" />
-                      </button>
-                    </DropdownMenuTrigger>
-                    <DropdownMenuContent align="end" className="w-48">
-                      {READLIST_STATUS_OPTIONS.map((option) => (
-                        <DropdownMenuItem
-                          key={option.value}
-                          onClick={() => handleSetReadlistStatus(option.value)}
-                          className={currentReadlistStatus === option.value ? "bg-primary/20" : ""}
-                        >
-                          {option.label}
-                        </DropdownMenuItem>
-                      ))}
-                      {currentReadlistStatus && (
-                        <>
-                          <DropdownMenuSeparator />
-                          <DropdownMenuItem
-                            onClick={handleRemoveReadlist}
-                            className="text-destructive focus:text-destructive"
-                          >
-                            {uiI18n.t('app.remove_from_library_a3c22664')}
-                          </DropdownMenuItem>
-                        </>
-                      )}
-                    </DropdownMenuContent>
-                  </DropdownMenu>
-                )}
-              </div>
+              {readingActions}
             </div>
           </div>
 
-          <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_380px] gap-8">
+          </>}
+
+          <div className={cn("grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_380px] gap-8", cinema && "cinema-width cinema-reading-body")}>
             <div className="space-y-8 min-w-0">
+              {cinema && chapterSection}
               {/* Overview */}
               {info.synopsis && (
                 <section>
@@ -1405,224 +1649,7 @@ export default function NovelPage({ catalogId, sourceContext }: CatalogDetailPro
                 </section>
               )}
 
-              {/* Chapters List */}
-              <div id="novel-chapters-section" className="detail-entry-section">
-              {sourceContext ? sourceContext.entries : (<section>
-                <div className="mb-4 space-y-3">
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <h3 className="font-display text-xl md:text-2xl font-medium flex items-center gap-2">
-                      <Layers className="w-5 h-5 text-primary" />
-                      {uiI18n.t('app.chapters_034e2733')}
-                    </h3>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <Button size="sm" variant="outline" disabled={checkingChapters}
-                        onClick={() => fullScanForNovel === novelId ? void recheckChapters() : setFullScanForNovel(novelId || null)}
-                        className="min-h-11 md:min-h-0 h-8 text-xs">
-                        {checkingChapters ? uiI18n.t('app.checking_sources_17451181') : uiI18n.t('app.check_all_sources_7b5bc3b0')}
-                      </Button>
-                      <Button
-                        size="sm"
-                        onClick={() => setShowNovelDownload(true)}
-                        disabled={chapters.length === 0}
-                        className="min-h-11 md:min-h-0 h-8 gap-1.5 rounded-lg  text-xs font-medium"
-                      >
-                        <Download className="w-3.5 h-3.5" />
-                        {uiI18n.t('app.download_all_d69edf7c')}
-                      </Button>
-                      <label className="text-xs font-medium normal-case tracking-normal text-muted-foreground">
-                        {uiI18n.t('app.sort_by_a2a5bdec')}
-                      </label>
-                      <ThemedSelect
-                        aria-label={uiI18n.t('app.sort_by_a2a5bdec')}
-                        value={chapterSortMode}
-                        onChange={(event) => setChapterSortMode(event.target.value as ChapterSortMode)}
-                        className="min-h-11 md:min-h-0 rounded-lg border border-white/10 bg-background/70 px-2.5 py-1.5 text-sm md:text-xs font-medium"
-                      >
-                        <option value="oldest">{uiI18n.t('app.oldest_first_6a99c65c')}</option>
-                        <option value="newest">{uiI18n.t('app.newest_first_f5ec7772')}</option>
-                      </ThemedSelect>
-                      <span className="text-sm font-medium text-muted-foreground bg-muted px-3 py-1 rounded-full">
-                        {isChapterListLoading
-                          ? "Loading..."
-                          : hasChapterFilters
-                            ? uiI18n.t('app.i18n_value_0_of_i18n_value_1_matches_af8631d0', { value0: filteredDisplayChapters.length, value1: displayChapters.length })
-                            : uiI18n.t('app.i18n_value_0_available_af551792', { value0: displayChapters.length })}
-                      </span>
-                    </div>
-                  </div>
-
-                  <div className="flex flex-col gap-2 md:flex-row md:items-center">
-                    <div className="relative flex-1 min-w-0">
-                      <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-                      <input
-                        type="search"
-                        aria-label={uiI18n.t('app.search_chapter_number_title_translator_f6dd9d48')}
-                        value={chapterSearchTerm}
-                        onChange={(event) => setChapterSearchTerm(event.target.value)}
-                        placeholder={uiI18n.t('app.search_chapter_number_title_translator_f6dd9d48')}
-                        className="w-full rounded-xl border border-white/10 bg-background/70 pl-9 pr-3 py-2 min-h-11 text-base md:text-sm font-medium text-foreground focus:border-primary/50 focus:outline-none"
-                      />
-                    </div>
-
-                    {volumeSections.length > 0 && (
-                      <div className="flex items-center gap-2">
-                        <label className="text-xs font-medium normal-case tracking-normal text-muted-foreground">
-                          {uiI18n.t('app.book_volume')}
-                        </label>
-                        <ThemedSelect
-                          aria-label={uiI18n.t('app.book_volume')}
-                          value={selectedVolumeFilter == null ? "all" : String(selectedVolumeFilter)}
-                          onChange={(event) => {
-                            const nextValue = event.target.value;
-                            if (nextValue === "all") {
-                              setSelectedVolumeFilter(null);
-                              return;
-                            }
-
-                            setSelectedVolumeFilter(Number(nextValue));
-                            setChapterSearchTerm("");
-                          }}
-                          className="min-h-11 md:min-h-0 rounded-lg border border-white/10 bg-background/70 px-2.5 py-1.5 text-sm md:text-xs font-medium"
-                        >
-                          <option value="all">{uiI18n.t('app.all_volumes_d12fdd83')}</option>
-                          {volumeSections.map((volumeItem) => (
-                            <option key={`volume-filter-${volumeItem.volume}`} value={volumeItem.volume}>
-                              {uiI18n.t('app.book_volume')} {volumeItem.volume}
-                            </option>
-                          ))}
-                        </ThemedSelect>
-                      </div>
-                    )}
-
-                    {(chapterSearchTerm.trim().length > 0 || selectedVolumeFilter != null) && (
-                      <button
-                        onClick={() => {
-                          setChapterSearchTerm("");
-                          setSelectedVolumeFilter(null);
-                        }}
-                        className="min-h-11 md:min-h-0 rounded-lg border border-white/15 bg-white/5 px-3 py-1.5 text-xs font-medium normal-case tracking-normal hover:bg-white/10 transition-colors"
-                      >
-                        {uiI18n.t('app.clear_719ea396')}
-                      </button>
-                    )}
-                  </div>
-
-                <div className="space-y-1 md:hidden">
-                  <label className="mb-1 block text-xs font-medium normal-case tracking-normal text-muted-foreground">
-                    {uiI18n.t('app.preferred_translator_1225eea2')}
-                  </label>
-                  <ThemedSelect
-                    aria-label={uiI18n.t('app.preferred_translator_1225eea2')}
-                    value={preferredProvider}
-                    onChange={(event) => setPreferredProvider(event.target.value)}
-                    className="w-full rounded-xl border border-white/10 bg-background/70 px-3 py-2 min-h-11 text-base font-medium text-foreground focus:border-primary/50 focus:outline-none"
-                  >
-                    <option value="auto">{uiI18n.t('app.auto_best_source_per_chapter_922dc680')}</option>
-                    {providerOptions.map((provider) => (
-                      <option key={provider} value={provider}>
-                        {chapters.flatMap(ch => ch.sources || []).find(s => s.provider === provider)?.providerName || provider}
-                      </option>
-                    ))}
-                  </ThemedSelect>
-                </div>
-
-                  {hasChapterGroups && (
-                    <div className="detail-entry-groups flex flex-wrap gap-2">
-                      {chapterGroups.map((group, index) => {
-                        const range = chapterGroupRanges[index] || { start: 1, end: group.length };
-                        const isActiveGroup = index === activeChapterGroup;
-
-                        return (
-                          <DetailTooltip key={`chapter-group-${range.start}-${range.end}-${index}`} content={uiI18n.t('app.i18n_value_0_chapters_6744ce28', { value0: group.length })}>
-                            <button aria-label={uiI18n.t('app.i18n_value_0_chapters_6744ce28', { value0: group.length })}
-                              onClick={() => setSelectedChapterGroup(index)}
-                              aria-pressed={isActiveGroup}
-                              className={cn(
-                                "px-3 py-1.5 rounded-full text-xs font-medium border transition-colors",
-                                isActiveGroup
-                                  ? "bg-primary text-primary-foreground border-primary"
-                                  : "bg-white/5 text-muted-foreground border-white/10 hover:bg-white/10 hover:text-foreground",
-                              )}
-                            >
-                              {range.start}-{range.end}
-                            </button>
-                          </DetailTooltip>
-                        );
-                      })}
-                    </div>
-                  )}
-
-                  {hasChapterGroups && (
-                    <p className="text-xs text-muted-foreground">
-                      {(() => {
-                        const activeRange = chapterGroupRanges[activeChapterGroup];
-                        if (!activeRange) return `Showing ${filteredDisplayChapters.length} chapters`;
-                        return `Showing chapters ${activeRange.start}-${activeRange.end} of ${filteredDisplayChapters.length}`;
-                      })()}
-                    </p>
-                  )}
-                </div>
-
-                {isChapterListLoading ? (
-                  <GlassPanel quiet className="p-8">
-                    <div className="flex items-center justify-center gap-2 text-muted-foreground">
-                      <Loader2 className="w-4 h-4 animate-spin" />
-                      <span>{uiI18n.t('app.loading_chapters_6e009b7e')}</span>
-                    </div>
-                  </GlassPanel>
-                ) : filteredDisplayChapters.length > 0 ? (
-                  <div className="flex flex-col gap-2">
-                    {chapterCards.map((chapter) => (
-                      <div key={`${chapter.canonicalOrder}-${chapter.chapterNumber ?? "?"}`}>
-                        <NovelChapterProviderRows
-                          key={`${chapter.canonicalOrder}-${chapter.chapterNumber ?? "?"}`}
-                          chapter={{
-                            chapterNumber: chapter.chapterNumber ?? null,
-                            chapterTitle: chapter.chapterTitle ?? null,
-                            sources: (chapter.sources || []).map((src) => ({
-                              provider: src.provider,
-                              providerName: src.providerName,
-                              chapterKey: src.chapterKey || "",
-                              providerChapterId: src.providerChapterId || src.chapterKey || "",
-                              language: src.language ?? null,
-                              translator: src.translator ?? null,
-                            })),
-                          }}
-                          bestSource={getBestSource(chapter)}
-                          preferredProvider={preferredProvider}
-                          onNavigate={(provider, chapterKey) => {
-                            const src = chapter.sources?.find(
-                              (s) => s.provider === provider && s.chapterKey === chapterKey,
-                            );
-                            goToReader(
-                              chapter,
-                              src ?? { provider, chapterKey, providerChapterId: chapterKey, language: null, translator: null, releaseDate: null },
-                              0,
-                            );
-                          }}
-                        />
-                      </div>
-                    ))}
-                  </div>
-                ) : (
-                  <GlassPanel quiet className="p-8 text-center">
-                    <p className="text-muted-foreground">
-                      {sortedChapters.length === 0
-                        ? uiI18n.t('app.no_chapters_available_yet_89eae277')
-                        : hasChapterFilters
-                          ? uiI18n.t('app.no_chapters_match_your_current_filters_or_search_5adc1f8d')
-                          : uiI18n.t('app.no_chapters_match_the_selected_translator_filter_b3dd5c5d')}
-                    </p>
-                    {sortedChapters.length === 0 && (
-                      <div className="mt-4 text-left">
-                        <ExtensionRequired kind="novel" />
-                        <NovelDiagnostics anilistId={typeof info.anilistId === "number" ? info.anilistId : null} title={novelSearchTitle} />
-                      </div>
-                    )}
-                  </GlassPanel>
-                )}
-              </section>)}
-              </div>
+              {!cinema && chapterSection}
 
               {volumeSections.length > 0 && (
                 <section>
@@ -1707,40 +1734,18 @@ export default function NovelPage({ catalogId, sourceContext }: CatalogDetailPro
                 </section>
               )}
 
-              <section>
-                <h3 className="font-display text-xl md:text-2xl font-medium mb-4 flex items-center gap-2">
-                  <Sparkles className="w-5 h-5 text-primary" />
-                  {uiI18n.t('app.recommendations_4faa65b5')}
-                </h3>
-
-                {loadingRecommendations && mergedRecommendations.length === 0 ? (
-                  <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
-                    {Array.from({ length: 8 }).map((_, index) => (
-                      <Skeleton key={`rec-skeleton-${index}`} className="aspect-[2/3] rounded-2xl" />
-                    ))}
-                  </div>
-                ) : mergedRecommendations.length > 0 ? (
-                  <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
-                    {mergedRecommendations.map((card) => (
-                      <div key={`novel-rec-${card.id}`} className="flex flex-col">
-                        <UnifiedMediaCard item={card} className="flex-1" />
-                      </div>
-                    ))}
-                  </div>
-                ) : (
-                  <GlassPanel quiet className="p-5">
-                    <p className="text-sm text-muted-foreground">
-                      {uiI18n.t('app.recommendations_are_warming_up_check_back_in_a_m_bd89f750')}
-                    </p>
-                  </GlassPanel>
-                )}
-              </section>
+              <RelatedTitlePanel
+                title={relatedTitle}
+                loadingRecommendations={loadingRecommendations || loadingAniListRecommendations || loadingPersonalizedRecommendations}
+                recommendations={mergedRecommendations.length > 0 ? <RelatedReadingRecommendations items={mergedRecommendations} /> : null}
+              />
 
               <section>
                 <Comments
                   sourceKind="novel" entityType="manga"
                   entityId={String(novelId || info.anilistId || info.malId || "")}
                   entityName={displayTitle}
+                  topPreview
                 />
               </section>
             </div>

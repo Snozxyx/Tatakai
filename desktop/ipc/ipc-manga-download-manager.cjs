@@ -170,6 +170,43 @@ module.exports = function registerMangaDownloadManager(ipcMain, app, fs, path, l
         return storageManager.defaultLibraryRoot();
     }
 
+    function resolveChapterPaths(series, chapter) {
+        const root = resolveDownloadRoot(series);
+        const title = sanitizeName(series.title);
+        const isExtensionTitle = series.anilistId < 0;
+        const seriesDir = path.join(root, 'Manga', isExtensionTitle ? `${title}_${Math.abs(series.anilistId)}` : title);
+        const folder = isExtensionTitle
+            ? `Chapter_${require('node:crypto').createHash('sha256').update(chapter.chapterKey).digest('hex').slice(0, 32)}`
+            : chapterFolder(chapter.chapterNumber, chapter.chapterKey);
+        return { seriesDir, chapDir: path.join(seriesDir, folder) };
+    }
+
+    function hasCompletedChapter({ series, chapter }, pageProgress) {
+        if (!series?.anilistId || !chapter?.chapterKey) return false;
+        try {
+            const { seriesDir, chapDir } = resolveChapterPaths(series, chapter);
+            const library = JSON.parse(fs.readFileSync(path.join(seriesDir, 'manifest.json'), 'utf8'));
+            if (Number(library.anilistId) !== Number(series.anilistId)) return false;
+            const entry = library.chapters?.find(row => row.chapterKey === chapter.chapterKey && row.dir === path.basename(chapDir));
+            if (!entry || !Number.isInteger(entry.pageCount) || entry.pageCount < 1) return false;
+            const manifest = JSON.parse(fs.readFileSync(path.join(chapDir, 'manifest.json'), 'utf8'));
+            // Older versions could write a manifest for a chapter with missing pages.
+            if (pageProgress && (manifest.provider ?? null) === (chapter.provider ?? null) &&
+                manifest.pageCount < pageProgress.total) return false;
+            if (manifest.chapterKey !== chapter.chapterKey || manifest.pageCount !== entry.pageCount ||
+                !Array.isArray(manifest.pages) || manifest.pages.length !== entry.pageCount) return false;
+            return manifest.pages.every((page, index) => {
+                const { base, name, ext } = path.parse(page.file);
+                if (base !== page.file || name !== String(index + 1).padStart(3, '0') ||
+                    !IMAGE_EXTS.includes(ext.slice(1).toLowerCase())) return false;
+                const file = fs.statSync(path.join(chapDir, base));
+                return file.isFile() && file.size > 0 && file.size === page.sizeBytes;
+            });
+        } catch (_) {
+            return false;
+        }
+    }
+
     /** Loaded, non-kill-switched manga extensions (mirrors ipc-runtime's helper). */
     const listMangaExtensionEntries = () => {
         const out = [];
@@ -308,10 +345,7 @@ module.exports = function registerMangaDownloadManager(ipcMain, app, fs, path, l
             title: series.title, posterUrl: series.posterUrl, chapterNumber: chapter.chapterNumber, volume: chapter.volume,
             provider: chapter.provider, kind: series.kind, startedAt: recovery.jobs[jobId]?.startedAt });
 
-        const root = resolveDownloadRoot(series);
-        const title = sanitizeName(series.title);
-        const seriesDir = path.join(root, 'Manga', series.anilistId < 0 ? `${title}_${Math.abs(series.anilistId)}` : title);
-        const chapDir = path.join(seriesDir, series.anilistId < 0 ? `Chapter_${require('node:crypto').createHash('sha256').update(chapter.chapterKey).digest('hex').slice(0, 32)}` : chapterFolder(chapter.chapterNumber, chapter.chapterKey));
+        const { seriesDir, chapDir } = resolveChapterPaths(series, chapter);
         logger.info(`[MangaDL] start ${jobId} — provider=${chapter.provider || '?'} → ${chapDir}`);
 
         try {
@@ -392,9 +426,9 @@ module.exports = function registerMangaDownloadManager(ipcMain, app, fs, path, l
                         jobId,
                         anilistId: series.anilistId,
                         chapterKey: chapter.chapterKey,
-                        page: i + 1,
+                        page: attemptEntries.length,
                         totalPages: candidatePages.length,
-                        percent: candidatePages.length ? Math.round(((i + 1) / candidatePages.length) * 100) : 0,
+                        percent: Math.floor((attemptEntries.length / candidatePages.length) * 100),
                     });
                 }
 
@@ -523,7 +557,7 @@ module.exports = function registerMangaDownloadManager(ipcMain, app, fs, path, l
         else downloadQueue.push(start);
         return { success: true, jobId, status: 'queued' };
     }
-    recovery.register('manga', ({ series, chapter }) => enqueueChapter(series, chapter));
+    recovery.register('manga', ({ series, chapter }) => enqueueChapter(series, chapter), hasCompletedChapter);
 
     // ── IPC channels ──────────────────────────────────────────────────────────
     ipcMain.handle('manga-download:enqueue-chapter', async (_event, payload) => {

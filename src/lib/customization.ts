@@ -1,3 +1,5 @@
+import { MORPHER_THEME_DEFAULTS, resolveAppThemePresentation } from './appThemePresentation';
+
 /** User appearance overrides. Built-in theme and card definitions remain immutable. */
 export type LayoutTarget = 'desktop' | 'mobile' | 'tv';
 export type LogoChoice = 'auto' | 'light' | 'dark' | 'monochrome' | 'legacy';
@@ -135,6 +137,9 @@ export function mergeCustomization(base: CustomizationSettings, patch: Customiza
 }
 export function getThemeCustomization(settings: CustomizationSettings, theme: string): ThemeCustomization {
   const entry = settings.themes[theme];
+  if (resolveAppThemePresentation(theme, settings.customThemes) === 'morpher') {
+    return mergeCustomizationValue(MORPHER_THEME_DEFAULTS, isCustomizationObject(entry) ? entry : {}) as ThemeCustomization;
+  }
   return isCustomizationObject(entry) ? entry as ThemeCustomization : {};
 }
 export function getTargetCustomization(settings: CustomizationSettings, theme: string, target: LayoutTarget): TargetCustomization {

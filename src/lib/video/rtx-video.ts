@@ -1,6 +1,6 @@
 import type { VideoEnhancementQuality } from './enhancement-settings';
 
-export type RtxCapability = { available: boolean; reason: string; adapter?: string; maxOutputHeight: number; restartRequired?: boolean; dedicatedGpuRequested?: boolean };
+export type RtxCapability = { available: boolean; reason: string; adapter?: string; maxOutputHeight: number; restartRequired?: boolean; dedicatedGpuRequested?: boolean; engine?: 'amd-amf' };
 export type RtxConfiguration = { quality: VideoEnhancementQuality; maxOutputHeight: number; purpose?: 'playback' | 'preview' };
 export type RtxFrame = { session: string; generation: number; timestamp: number; width: number; height: number; bytes: Uint8Array };
 export type RtxFrameResult = { generation: number; timestamp: number; width: number; height: number; processingMs: number; gpuMemoryBytes?: number };

@@ -4,7 +4,7 @@ import { useUiTranslation } from '@/hooks/ui/useUiTranslation';
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { applyEpisodeAvailability } from '@/lib/episodeAvailability';
 import { mergeEpisodeLists } from '@/lib/mergeEpisodeLists';
-import { contentGraph, toAnimeCard, toHomeData } from "@/core";
+import { contentGraph, toAnimeCard, toAnimeSearchCard, toHomeData } from "@/core";
 import { trackEvent } from "@/core/analytics/AnalyticsService";
 import type { MediaFormat, MediaSeason, MediaStatus, SearchFilters, TatakaiMedia } from "@/core";
 import { fetchEpisodeServers } from "@/lib/api";
@@ -444,7 +444,7 @@ function mergeAniZipEpisodes(episodes: EpisodeData[], mapping: AniZipMapping | n
       ...episode,
       title: isPlaceholderTitle && entry.title ? entry.title : episode.title,
       overview: episode.overview ?? entry.overview ?? undefined,
-      image: episode.image ?? entry.image ?? undefined,
+      image: entry.image || episode.image || undefined,
       airDate: episode.airDate ?? entry.airDate ?? undefined,
       airDateUtc: episode.airDateUtc ?? entry.airDateUtc ?? undefined,
       runtime: episode.runtime ?? entry.runtime ?? undefined,
@@ -607,9 +607,8 @@ export function useAnimeInfo(animeId: string | undefined) {
   });
 }
 
-export function useEpisodes(animeId: string | undefined) {
-  useUiTranslation();
-  return useQuery({
+export function episodesQuery(animeId: string | undefined) {
+  return {
     queryKey: ["episodes", animeId],
     queryFn: async (): Promise<{ totalEpisodes: number; episodes: EpisodeData[]; specials: EpisodeData[] }> => {
       if (!animeId) throw new Error(uiI18n.t('app.anime_id_is_required_5696eadf'));
@@ -670,7 +669,12 @@ export function useEpisodes(animeId: string | undefined) {
     enabled: !!animeId,
     staleTime: STALE_TIME.episodes,
     gcTime: isMobileNative ? 60 * 60 * 1000 : 30 * 60 * 1000,
-  });
+  };
+}
+
+export function useEpisodes(animeId: string | undefined) {
+  useUiTranslation();
+  return useQuery(episodesQuery(animeId));
 }
 
 export function useEpisodeServers(episodeId: string | undefined) {
@@ -715,9 +719,10 @@ export function useSearch(query: string, page: number = 1, filters: AnimeSearchF
     queryKey: ["search", query, page, filters, getPreferredTitleLanguage()],
     queryFn: async (): Promise<SearchResult> => {
       const result = await contentGraph.search(buildSearchFilters(query, page, filters));
+      const animes = result.media.map(media => toAnimeSearchCard(media, query));
       return {
-        animes: result.media.map(toAnimeCard),
-        mostPopularAnimes: result.media.map(toAnimeCard),
+        animes,
+        mostPopularAnimes: animes,
         currentPage: result.pageInfo.currentPage,
         totalPages: result.pageInfo.lastPage,
         hasNextPage: result.pageInfo.hasNextPage,
@@ -738,15 +743,18 @@ export function useInfiniteSearch(
   useUiTranslation();
   return useInfiniteQuery({
     queryKey: ["search-infinite", query, filters, getPreferredTitleLanguage()],
-    queryFn: ({ pageParam = 1 }) =>
-      contentGraph.search(buildSearchFilters(query, Number(pageParam), filters)).then((result): SearchResult => ({
-        animes: result.media.map(toAnimeCard),
-        mostPopularAnimes: result.media.map(toAnimeCard),
+    queryFn: async ({ pageParam = 1 }): Promise<SearchResult> => {
+      const result = await contentGraph.search(buildSearchFilters(query, Number(pageParam), filters));
+      const animes = result.media.map(media => toAnimeSearchCard(media, query));
+      return {
+        animes,
+        mostPopularAnimes: animes,
         currentPage: result.pageInfo.currentPage,
         totalPages: result.pageInfo.lastPage,
         hasNextPage: result.pageInfo.hasNextPage,
         searchQuery: query,
-      })),
+      };
+    },
     getNextPageParam: (lastPage: SearchResult) => {
       if (!lastPage || !lastPage.hasNextPage) return undefined;
       return lastPage.currentPage + 1;

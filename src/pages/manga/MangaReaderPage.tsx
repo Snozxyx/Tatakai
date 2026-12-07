@@ -1,3 +1,4 @@
+import { mediaLanguageLabel, normalizeMediaLanguage } from '@/lib/mediaLanguage';
 import { rememberPornhwaEdition } from '@/lib/reader/pornhwaEdition';
 import { ReaderChapterWindow } from '@/components/reader/ReaderChapterWindow';
 import { useReaderVisiblePages } from './hooks/useReaderVisiblePages';
@@ -58,15 +59,20 @@ import { getProfileKnobs } from "@/lib/memoryProfile";
 import { useReaderKeybinds } from "@/hooks/media/useReaderKeybinds";
 import { useReaderKeyboard } from "@/pages/manga/hooks/useReaderKeyboard";
 import { useIsMobile } from '@/hooks/ui/use-mobile';
+import { useFoldableViewport } from '@/hooks/ui/useFoldableViewport';
+import { foldableReaderBounds, foldableSheetBounds } from '@/lib/viewportSegments';
+import '@/components/reader/foldable-reader.css';
 import { useMotionPreference } from '@/hooks/ui/useMotionPreference';
 import { clampReaderPageIndex, useReaderResume } from '@/pages/manga/hooks/useReaderResume';
 import { useContinuousReader } from "@/pages/manga/hooks/useContinuousReader";
 import type { ReaderSegment } from "@/pages/manga/hooks/useContinuousReader";
 import { useMangaChapters, useMangaDetail } from "@/hooks/api/useMangaData";
 import { useSaveMangaReadingProgress } from "@/hooks/user/useMangaReadlist";
+import { isIncognitoEnabled } from '@/lib/incognito';
 import { useAuth } from "@/contexts/AuthContext";
 import { Background } from "@/components/layout/Background";
 import { GlassPanel } from "@/components/ui/GlassPanel";
+import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ReaderPanel } from "@/components/settings/panels/ReaderPanel";
@@ -86,6 +92,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import {
   nextMangaChapterSource,
   pickMangaChapterSource,
+  mangaChapterSourcesInLanguage,
   sortMangaChapterSources,
 } from "@/lib/reader/mangaSourceSelection";
 
@@ -126,13 +133,20 @@ function ProviderFallbackNotice({
   );
 }
 
+import { useAppThemePresentation } from '@/hooks/ui/useAppThemePresentation';
+import { CinemaLoading } from '@/themes/cinema/CinemaLoading';
+
 export default function MangaReaderPage() {
+  const cinema = useAppThemePresentation() === 'cinema';
   useUiTranslation();
   const navigate = useNavigate();
   const location = useLocation();
   const isNative = useIsNativeApp();
   const reducedMotion = useMotionPreference();
-  const compactReader = useIsMobile();
+  const phoneViewport = useIsMobile();
+  const foldableViewport = useFoldableViewport();
+  const readerSegment = foldableViewport?.primary;
+  const compactReader = phoneViewport || Boolean(readerSegment && readerSegment.width < 768);
   const { user } = useAuth();
   const queryClient = useQueryClient();
   const { mangaId } = useParams<{ mangaId: string }>();
@@ -144,6 +158,7 @@ export default function MangaReaderPage() {
   const chapterKey = searchParams.get("chapterKey") || searchParams.get("chapter") || "";
   const provider = searchParams.get("provider") || "";
   const lockedProvider = searchParams.get("lockedProvider") || "";
+  const requestedLanguage = normalizeMediaLanguage(searchParams.get("lang"));
   const [blockedChapter, setBlockedChapter] = useState<MappedMangaChapter | null>(null);
   // Resume links (home/profile history) persist the public chapter key but do
   // not always have the provider's private chapter id. Do not invent one from
@@ -157,7 +172,7 @@ export default function MangaReaderPage() {
   // offline gate) — badge it so the offline state is visible, not confusing.
   const isOfflineChapter = searchParams.get("offline") === "true";
 
-  const { data: chaptersResp, isFetching: fetchingChapterSources } = useMangaChapters(mangaId);
+  const { data: chaptersResp, isFetching: fetchingChapterSources, isPlaceholderData: placeholderChapters } = useMangaChapters(mangaId);
   const chapters = useMemo<MappedMangaChapter[]>(() => {
     const list = chaptersResp?.mappedChapters ?? [];
     return [...list].sort((a, b) => a.canonicalOrder - b.canonicalOrder);
@@ -193,8 +208,9 @@ export default function MangaReaderPage() {
       const k = `${s.provider}::${s.chapterKey}::${s.providerChapterId || ""}`;
       if (!seen.has(k)) { seen.add(k); merged.push(s); }
     }
-    return merged.filter((source) => !lockedProvider || source.provider === lockedProvider);
-  }, [stateAlternatives, matchedSources, lockedProvider]);
+    const language = requestedLanguage || normalizeMediaLanguage(merged.find(source => source.chapterKey === chapterKey)?.language);
+    return mangaChapterSourcesInLanguage(merged, language, lockedProvider);
+  }, [stateAlternatives, matchedSources, lockedProvider, requestedLanguage, chapterKey]);
 
   // Alternatives fingerprint in the query key. Without it, the prefetch below
   // (primary-only, no alternatives) and the main query (with alternatives)
@@ -255,6 +271,8 @@ export default function MangaReaderPage() {
   const pages = data?.data?.pages ?? [];
   const total = pages.length;
   const resolvedProvider = data?.data?.chapter?.provider || provider;
+  const readingLanguage = requestedLanguage || normalizeMediaLanguage(data?.data?.chapter?.language
+    || matchedSources.find(source => source.chapterKey === chapterKey)?.language);
   useEffect(() => { if(mangaId && resolvedProvider) rememberPornhwaEdition(mangaId,resolvedProvider); },[mangaId,resolvedProvider]);
 
   const { data: detailResp } = useMangaDetail(mangaId);
@@ -297,12 +315,9 @@ export default function MangaReaderPage() {
   }, [chapterTitleParam, data, resolvedNumber]);
 
   const currentIndex = useMemo(() => {
-    if (!chapters.length) return -1;
-    if (resolvedNumber != null) {
-      const byNum = chapters.findIndex((c) => c.chapterNumber === resolvedNumber);
-      if (byNum >= 0) return byNum;
-    }
-    return chapters.findIndex((c) => c.sources?.some((s) => s.chapterKey === chapterKey));
+    const byKey = chapters.findIndex(chapter => chapter.sources?.some(source => source.chapterKey === chapterKey));
+    if (byKey >= 0 || resolvedNumber == null) return byKey;
+    return chapters.findIndex(chapter => chapter.chapterNumber === resolvedNumber);
   }, [chapters, resolvedNumber, chapterKey]);
 
   // ── Cross-chapter continuous scroll (vertical mode) ──────────────────────────
@@ -320,6 +335,7 @@ export default function MangaReaderPage() {
     entryIndex: currentIndex,
     preferProvider: resolvedProvider,
     lockedProvider,
+    language: readingLanguage,
   });
 
   const [activeIndex, setActiveIndex] = useState(-1);
@@ -397,6 +413,14 @@ export default function MangaReaderPage() {
   const prevChapter = navIndex > 0 ? chapters[navIndex - 1] : null;
   const nextChapter =
     navIndex >= 0 && navIndex < chapters.length - 1 ? chapters[navIndex + 1] : null;
+  const mangaHome = location.pathname.startsWith('/adult/') ? '/adult/manga' : '/manga';
+  const mangaPath = mangaId ? `${mangaHome}/${encodeURIComponent(mangaId)}` : mangaHome;
+  const caughtUp = currentIndex >= 0 && !placeholderChapters && !chaptersResp?.sourcesPending
+    && (continuous ? !hasNext : !nextChapter);
+  const chapterDetails = [
+    displayNumber === navIndex + 1 && displayTitle === `Chapter ${displayNumber}` ? null : displayTitle,
+    displayProviderName,
+  ].filter(Boolean).join(' · ');
 
   const navToChapter = useCallback((chapter: MappedMangaChapter | null) => {
     if (!chapter || !mangaId) return;
@@ -407,15 +431,17 @@ export default function MangaReaderPage() {
     // previous fallback winner when the next chapter lacks it forced a dead
     // source (ch1 fallback allmanga → ch2 forced allmanga even when dead).
     // Otherwise fall back to the chapter's first (reliability-ordered) source.
-    const source = pickMangaChapterSource(src, lockedProvider || displayProvider, Boolean(lockedProvider));
+    const source = pickMangaChapterSource(src, lockedProvider || displayProvider, Boolean(lockedProvider), readingLanguage);
     if (!source) {
-      if (lockedProvider) setBlockedChapter(chapter);
+      if (lockedProvider || readingLanguage) setBlockedChapter(chapter);
       return;
     }
     setBlockedChapter(null);
     const params = new URLSearchParams();
     if (lockedProvider) params.set("lockedProvider", lockedProvider);
     params.set("chapterKey", source.chapterKey);
+    const language = readingLanguage || normalizeMediaLanguage(source.language);
+    if (language) params.set("lang", language);
     if (source.provider) params.set("provider", source.provider);
     if (source.providerChapterId) params.set("providerChapterId", source.providerChapterId);
     if (chapter.chapterNumber != null) params.set("chapterNumber", String(chapter.chapterNumber));
@@ -425,7 +451,7 @@ export default function MangaReaderPage() {
     // reader reachable for the whole downloaded run (ban / maintenance / down).
     if (searchParams.get("offline") === "true") params.set("offline", "true");
     navigate(`/manga/read/${mangaId}?${params.toString()}`, { state: { sources: src } });
-  }, [mangaId, navigate, displayProvider, lockedProvider, searchParams]);
+  }, [mangaId, navigate, displayProvider, lockedProvider, readingLanguage, searchParams]);
 
   const switchProvider = useCallback((
     source: MangaChapterSource,
@@ -436,6 +462,9 @@ export default function MangaReaderPage() {
     const params = new URLSearchParams(searchParams);
     params.set("chapterKey", source.chapterKey);
     params.set("provider", source.provider);
+    const language = normalizeMediaLanguage(source.language);
+    if (language) params.set("lang", language);
+    else params.delete("lang");
     if (lockedProvider) params.set("lockedProvider", source.provider);
     setBlockedChapter(null);
     if (source.providerChapterId) params.set("providerChapterId", source.providerChapterId);
@@ -483,7 +512,7 @@ export default function MangaReaderPage() {
   const retryStreamedChapter = useCallback((seg: ReaderSegment) => {
     const chapter = chapters[seg.index];
     if (!chapter) return;
-    const fallback = nextMangaChapterSource(chapter.sources.filter((s) => !lockedProvider || s.provider === lockedProvider), {
+    const fallback = nextMangaChapterSource(mangaChapterSourcesInLanguage(chapter.sources, readingLanguage, lockedProvider), {
       provider: seg.provider,
       chapterKey: seg.key,
       providerChapterId: seg.providerChapterId,
@@ -498,12 +527,13 @@ export default function MangaReaderPage() {
       return;
     }
     navToChapter(chapter);
-  }, [chapters, navToChapter, switchProvider, lockedProvider]);
+  }, [chapters, navToChapter, switchProvider, lockedProvider, readingLanguage]);
 
   const containerRef = useRef<HTMLDivElement | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const topSentinelRef = useRef<HTMLDivElement | null>(null);
   const bottomSentinelRef = useRef<HTMLDivElement | null>(null);
+  const chapterEndRef = useRef<HTMLDivElement | null>(null);
   // Prepend (loading the previous chapter) only after the reader has actually been
   // scrolled — otherwise the top sentinel, visible on mount, would eagerly pull the
   // previous chapter before the user ever scrolls up.
@@ -513,6 +543,8 @@ export default function MangaReaderPage() {
   const prependAnchorRef = useRef<{ height: number; top: number } | null>(null);
   const beforeLenRef = useRef(0);
   const [pageIndex, setPageIndex] = useState(0);
+  const atChapterEnd = settings.readingMode === 'vertical' || pageIndex + (settings.doublePage ? 2 : 1) >= total;
+  const showChapterEnd = total > 0 && atChapterEnd && (caughtUp || (!continuous && Boolean(prevChapter || nextChapter)));
   const restoringPage = useReaderResume({ rootRef: scrollRef,
     identity: [mangaId, chapterKey, provider, providerChapterId].join('|'),
     page: pageParam, currentPage: pageIndex, total, vertical: settings.readingMode === 'vertical', onPage: setPageIndex });
@@ -595,10 +627,10 @@ export default function MangaReaderPage() {
   }, [nativeEngine]);
 
   const nextPreparationSource = nextChapter
-    ? pickMangaChapterSource(sortMangaChapterSources(nextChapter.sources).filter(source => !lockedProvider || source.provider === lockedProvider), resolvedProvider)
+    ? pickMangaChapterSource(mangaChapterSourcesInLanguage(nextChapter.sources, readingLanguage, lockedProvider), resolvedProvider)
     : null;
   const nextPreparationAlternatives = nextChapter
-    ? sortMangaChapterSources(nextChapter.sources).filter(source => !lockedProvider || source.provider === lockedProvider) : [];
+    ? mangaChapterSourcesInLanguage(nextChapter.sources, readingLanguage, lockedProvider) : [];
   const nextPreparationQuery = nextPreparationSource
     ? mangaReadQuery(mangaId || '', nextPreparationSource.chapterKey, {
         provider: nextPreparationSource.provider, providerChapterId: nextPreparationSource.providerChapterId,
@@ -616,7 +648,7 @@ export default function MangaReaderPage() {
   // Previous-chapter metadata remains useful for manual backwards navigation.
   useEffect(() => {
     if (!settings.prefetchAdjacentChapters || !chapterLoadDoneRef.current || !prevChapter) return;
-    const sources = sortMangaChapterSources(prevChapter.sources).filter(source => !lockedProvider || source.provider === lockedProvider);
+    const sources = mangaChapterSourcesInLanguage(prevChapter.sources, readingLanguage, lockedProvider);
     const source = pickMangaChapterSource(sources, resolvedProvider);
     if (!source) return;
     const controller = new AbortController();
@@ -624,7 +656,7 @@ export default function MangaReaderPage() {
       provider: source.provider, providerChapterId: source.providerChapterId, alternatives: sources,
     }), controller.signal).catch(() => undefined);
     return () => controller.abort();
-  }, [settings.prefetchAdjacentChapters, prevChapter, resolvedProvider, lockedProvider, mangaId, queryClient, loadedCount]);
+  }, [settings.prefetchAdjacentChapters, prevChapter, resolvedProvider, lockedProvider, readingLanguage, mangaId, queryClient, loadedCount]);
 
   useReaderVisiblePages(scrollRef, settings.readingMode === 'vertical' && total > 0,
     [mangaId, chapterKey, provider, providerChapterId, continuous].join('|'), element => {
@@ -688,14 +720,14 @@ export default function MangaReaderPage() {
   }, [mangaId, chapterKey, provider, providerChapterId]);
 
   useEffect(() => {
-    if (!mangaId || total === 0) return;
+    if (!mangaId || total === 0 || isIncognitoEnabled()) return;
     const key = `${chapterKey}|${provider}|${providerChapterId}`;
     if (savedRef.current === key) return;
     savedRef.current = key;
     saveProgress.mutate({
       mangaId, mangaTitle, mangaPoster, format: mangaFormat,
       lastChapterKey: chapterKey, lastChapterNumber: resolvedNumber, lastChapterTitle: title,
-      lastProvider: resolvedProvider || null, lastLanguage: data?.data?.chapter?.language ?? null,
+      lastProvider: resolvedProvider || null, lastLanguage: readingLanguage || null,
       lastPageIndex: clampReaderPageIndex(pageParam, total), totalPages: total,
       lastExtensionId: entryExtensionId, lastScanlator: entryScanlator, lastPageId: String(clampReaderPageIndex(pageParam, total) + 1),
     });
@@ -706,7 +738,7 @@ export default function MangaReaderPage() {
   // chapter (whichever segment is on screen) so resume returns to the exact page
   // of the exact group/extension being read, not the entry chapter.
   useEffect(() => {
-    if (!mangaId || total === 0) return;
+    if (!mangaId || total === 0 || isIncognitoEnabled()) return;
     if (savedRef.current !== `${chapterKey}|${provider}|${providerChapterId}`) return;
     pendingProgress.current = () => {
       saveProgress.mutate({
@@ -715,6 +747,7 @@ export default function MangaReaderPage() {
         lastChapterNumber: displayNumber,
         lastChapterTitle: displayTitle,
         lastProvider: displayProvider || null,
+        lastLanguage: readingLanguage || null,
         lastExtensionId: activeMeta ? activeMeta.extensionId : entryExtensionId,
         lastScanlator: activeMeta ? activeMeta.scanlator : entryScanlator,
         lastPageIndex: pageIndex,
@@ -782,7 +815,7 @@ export default function MangaReaderPage() {
   useEffect(() => {
     const measure = () => {
       const top = scrollRef.current?.getBoundingClientRect().top ?? 0;
-      setScrollH(Math.max(0, window.innerHeight - top));
+      setScrollH(Math.max(0, Math.min(window.innerHeight, readerSegment ? readerSegment.top + readerSegment.height : window.innerHeight) - top));
     };
     measure();
     const raf = requestAnimationFrame(measure); // after layout settles
@@ -791,10 +824,11 @@ export default function MangaReaderPage() {
       cancelAnimationFrame(raf);
       window.removeEventListener("resize", measure);
     };
-  }, [isFs, chromeVisible, isLoading, total]);
+  }, [isFs, chromeVisible, isLoading, total, readerSegment]);
 
   const [showSettings, setShowSettings] = useState(false);
-  const [showCommentsDrawer, setShowCommentsDrawer] = useState(false);
+  const [commentsTab, setCommentsTab] = useState<string | null>(null);
+  const showCommentsDrawer = commentsTab !== null;
   const [showInlineComments, setShowInlineComments] = useState(false);
   const [showReaderNavigator, setShowReaderNavigator] = useState(false);
   const [readerToolsOpen, setReaderToolsOpen] = useState(false);
@@ -802,7 +836,7 @@ export default function MangaReaderPage() {
   useEffect(() => {
     if (!isFs) return;
     setShowSettings(false);
-    setShowCommentsDrawer(false);
+    setCommentsTab(null);
     setShowReaderNavigator(false);
     setShowInlineComments(false);
   }, [isFs]);
@@ -874,9 +908,13 @@ export default function MangaReaderPage() {
     void triggerHaptic("tap");
     if (settings.readingMode === "paged") {
       const step = settings.doublePage ? 2 : 1;
-      setPageIndex((i) => Math.min(total - 1, i + step));
+      if (chapterEndRef.current) {
+        chapterEndRef.current.scrollIntoView({ block: 'nearest', behavior: reducedMotion ? 'instant' : 'smooth' });
+      } else if (total > 0) {
+        setPageIndex((i) => Math.min(total - 1, i + step));
+      }
     } else scrollRef.current?.scrollBy({ top: (scrollRef.current?.clientHeight ?? 0) * 0.9, behavior: "smooth" });
-  }, [settings.readingMode, settings.doublePage, total]);
+  }, [settings.readingMode, settings.doublePage, total, reducedMotion]);
 
   const goPrevPage = useCallback(() => {
     void triggerHaptic("tap");
@@ -927,7 +965,7 @@ export default function MangaReaderPage() {
   );
 
   const reload = useCallback(() => setReloadNonce((n) => n + 1), []);
-  const toggleComments = useCallback(() => setShowCommentsDrawer((v) => !v), []);
+  const toggleComments = useCallback(() => setCommentsTab(tab => tab ? null : 'chapter'), []);
 
   const capture = useCallback(async () => {
     const page = pages[pageIndex] || pages[0];
@@ -1021,13 +1059,18 @@ export default function MangaReaderPage() {
 
 
   return (
-    <div ref={containerRef} data-reader-fullscreen={isFs || undefined} data-reader-chrome={chromeVisible} className="relative min-h-screen text-foreground" style={{ backgroundColor: settings.backgroundColor }}>
+    <div ref={containerRef} data-reader-fullscreen={isFs || undefined} data-reader-chrome={chromeVisible}
+      data-reader-segment={readerSegment ? foldableViewport.axis : undefined}
+      data-reader-segment-compact={readerSegment ? compactReader : undefined}
+      className="relative min-h-screen text-foreground" style={{ backgroundColor: settings.backgroundColor,
+        ...foldableReaderBounds(foldableViewport),
+      } as CSSProperties}>
       {isLoading && !showChapterLoadScreen && <button type="button" onClick={cancelEntry} className="fixed right-4 top-16 z-[80] min-h-11 rounded-lg border border-border bg-background px-4 text-sm">{uiI18n.t('favoritesHub.cancelReader')}</button>}
       {chapterNotification && settings.showNotifications && <div role="status" className="pointer-events-none fixed left-1/2 top-20 z-50 max-w-[calc(100vw-2rem)] -translate-x-1/2 rounded-xl border border-border bg-background/95 px-4 py-3 text-sm shadow-lg">{chapterNotification}</div>}
-      {/* The title and page counter open navigation; the back arrow opens manga info. */}
+      {/* The title and chapter counter open navigation. */}
       {chromeVisible && <ReaderTopbar>
         <button
-          onClick={() => navigate(mangaId ? `/manga/${mangaId}` : "/manga")}
+          onClick={() => navigate(mangaPath)}
           className="ui-button inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-lg border border-border px-2 sm:px-2.5 py-1.5 text-xs sm:text-sm font-medium hover:bg-muted active:scale-[0.98]"
           aria-label={uiI18n.t('app.back_to_manga_74b30d6b')}
         >
@@ -1045,7 +1088,6 @@ export default function MangaReaderPage() {
           onClick={() => setShowReaderNavigator(true)}
           className="flex min-h-11 min-w-0 flex-1 flex-col items-center px-1 sm:px-2 text-center"
           title={uiI18n.t('app.open_chapter_and_provider_navigator_cb69d7c3')}
-          aria-label={uiI18n.t('app.open_chapter_and_provider_navigator_cb69d7c3')}
         >
           <span className="w-full truncate text-xs sm:text-sm font-medium">
             {mangaTitle}
@@ -1056,8 +1098,9 @@ export default function MangaReaderPage() {
             ) : null}
           </span>
           <span className="flex w-full min-w-0 items-center justify-center gap-2 text-xs text-muted-foreground">
-            <span className="min-w-0 truncate">{displayTitle}{displayProviderName ? uiI18n.t('app.i18n_value_0_92e4cd32', { value0: displayProviderName }) : ""}</span>
-            {total > 0 && <span className="shrink-0 tabular-nums">{settings.progressIndicator === 'chapter' ? uiI18n.t('app.chapter_i18n_value_0_26b035da', { value0: displayNumber ?? navIndex + 1 }) : `${pageIndex + 1} / ${activeMeta?.total || total}`}</span>}
+            {navIndex >= 0 && <span className="shrink-0 tabular-nums">{uiI18n.t('app.reader_chapter_position', { current: navIndex + 1, total: chapters.length })}</span>}
+            {chapterDetails && <span className="min-w-0 truncate">{chapterDetails}</span>}
+            {total > 0 && settings.progressIndicator === 'page' && <span className="hidden shrink-0 tabular-nums sm:inline">{uiI18n.t('app.reader_page_position', { current: pageIndex + 1, total: activeMeta?.total || total })}</span>}
           </span>
         </button>
         <button
@@ -1150,7 +1193,7 @@ export default function MangaReaderPage() {
           scrollBehavior: 'auto',
         }}
       >
-        {isLoading ? (
+        {isLoading && cinema ? <CinemaLoading label={uiI18n.t('app.loading_pages_0c674f17')} /> : isLoading ? (
           <div role="status" className="flex min-h-[50vh] items-center justify-center gap-2 py-24 text-muted-foreground">
             <Loader2 className="h-5 w-5 animate-spin" /> {uiI18n.t('app.loading_pages_0c674f17')}
           </div>
@@ -1310,6 +1353,36 @@ export default function MangaReaderPage() {
           </div>
         ) : null}
 
+        {showChapterEnd && (
+          <div ref={chapterEndRef} className="mx-auto mt-6 w-full max-w-3xl space-y-4 px-3">
+            {!continuous && (prevChapter || nextChapter) && (
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <Button type="button" variant="outline" disabled={!prevChapter} onClick={() => navToChapter(prevChapter)}>
+                  <ChevronLeft className="mr-1 h-4 w-4" />{uiI18n.t('app.reader_previous_chapter')}
+                </Button>
+                {!caughtUp && (
+                  <Button type="button" className="ml-auto" disabled={!nextChapter} onClick={() => navToChapter(nextChapter)}>
+                    {uiI18n.t('app.reader_next_chapter')}<ChevronRight className="ml-1 h-4 w-4" />
+                  </Button>
+                )}
+              </div>
+            )}
+            {caughtUp && (
+              <section className="rounded-xl border border-border bg-card px-4 py-5 text-center">
+                <h2 className="mb-3 font-medium">{uiI18n.t('app.reader_caught_up')}</h2>
+                <div className="flex flex-wrap justify-center gap-2">
+                  <Button type="button" onClick={() => setCommentsTab('global')}>
+                    <MessageSquare className="mr-2 h-4 w-4" />{uiI18n.t('app.reader_write_review')}
+                  </Button>
+                  <Button type="button" variant="outline" onClick={() => navigate(mangaPath)}>
+                    <ArrowLeft className="mr-2 h-4 w-4" />{uiI18n.t('app.back_to_manga_74b30d6b')}
+                  </Button>
+                </div>
+              </section>
+            )}
+          </div>
+        )}
+
         {/* End-of-chapter comments — rendered for BOTH vertical and paged modes so
             downloaded/offline reading surfaces the same threads as online reading.
             In continuous vertical mode it only appears once the final chapter loads. */}
@@ -1348,9 +1421,9 @@ export default function MangaReaderPage() {
             <button type="button" onClick={cancelEntry} className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-border px-4 text-sm hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
               <ArrowLeft className="size-4" />{uiI18n.t('favoritesHub.cancelReader')}
             </button>
-            <div className="flex h-14 w-14 items-center justify-center rounded-2xl border border-border bg-white/[0.04]">
+            {!cinema && <div className="flex h-14 w-14 items-center justify-center rounded-2xl border border-border bg-white/[0.04]">
               <Loader2 className="h-6 w-6 animate-spin text-primary" />
-            </div>
+            </div>}
             <div className="min-w-0">
               <p className="truncate text-sm font-medium text-foreground">{displayTitle}</p>
               {isLoading ? (
@@ -1361,7 +1434,7 @@ export default function MangaReaderPage() {
                 </p>
               )}
             </div>
-            {!isLoading && total > 0 && (
+            {!cinema && !isLoading && total > 0 && (
               <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/10">
                 <div className="h-full bg-primary transition-[color,background-color,border-color,opacity] duration-300" style={{ width: `${Math.min(100, (entrySettledCount / Math.max(1, requiredEntryPages.length)) * 100)}%` }} />
               </div>
@@ -1387,10 +1460,12 @@ export default function MangaReaderPage() {
         </div>
       ) : null}
 
-      {lockedProvider && unavailableChapter && (
+      {(lockedProvider || readingLanguage) && unavailableChapter && (
         <div role="status" className="fixed inset-x-3 bottom-20 z-50 mx-auto flex max-w-xl flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-background p-4 text-sm shadow-lg">
-          <p>No more sources available from {chapters.flatMap((c) => c.sources).find((s) => s.provider === lockedProvider)?.providerName || lockedProvider} for chapter {unavailableChapter.chapterNumber ?? unavailableChapter.canonicalOrder + 1}.</p>
-          <button type="button" onClick={() => setShowReaderNavigator(true)} className="ui-button min-h-11 rounded-lg bg-primary px-4 font-medium text-primary-foreground">{uiI18n.t('app.change_provider_85169368')}</button>
+          <p>{lockedProvider
+            ? uiI18n.t('reader.providerGap', { defaultValue: 'Chapter {{chapter}} is unavailable from {{provider}}', chapter: unavailableChapter.chapterNumber ?? unavailableChapter.canonicalOrder + 1, provider: chapters.flatMap((c) => c.sources).find((s) => s.provider === lockedProvider)?.providerName || lockedProvider })
+            : uiI18n.t('reader.languageGap', { defaultValue: 'Chapter {{chapter}} is unavailable in {{language}}', chapter: unavailableChapter.chapterNumber ?? unavailableChapter.canonicalOrder + 1, language: mediaLanguageLabel(readingLanguage, uiI18n.language) })}</p>
+          <button type="button" onClick={() => setShowReaderNavigator(true)} className="ui-button min-h-11 rounded-lg bg-primary px-4 font-medium text-primary-foreground">{uiI18n.t('reader.availableReleases', { defaultValue: 'Available releases' })}</button>
         </div>
       )}
 
@@ -1454,9 +1529,9 @@ export default function MangaReaderPage() {
       <ReaderSettingsSheet open={showSettings} onOpenChange={setShowSettings} compact={compactReader} />
 
       {/* Comments — global (per-manga) + per-chapter (canonical number scope). */}
-      <Sheet open={showCommentsDrawer} onOpenChange={setShowCommentsDrawer}>
-        <SheetContent side="right" className="flex w-full flex-col overflow-hidden p-0 sm:max-w-lg">
-          <Tabs defaultValue="chapter" className="flex h-full flex-col">
+      <Sheet open={showCommentsDrawer} onOpenChange={(open) => { if (!open) setCommentsTab(null); }}>
+        <SheetContent side="right" style={foldableSheetBounds(foldableViewport)} className="flex w-full flex-col overflow-hidden p-0 sm:max-w-lg">
+          <Tabs value={commentsTab ?? 'chapter'} onValueChange={setCommentsTab} className="flex h-full flex-col">
             <div className="border-b border-border px-4 pt-4">
               <SheetHeader className="mb-3">
                 <SheetTitle>{uiI18n.t('app.comments_fce06e20')}</SheetTitle>

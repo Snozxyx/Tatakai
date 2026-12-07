@@ -169,6 +169,7 @@ registerProtocolClient(app, path);
 
 const winState = { mainWindow: null, splash: null, tray: null };
 const getMainWindow = () => winState.mainWindow;
+require('./window/player-pip.cjs').registerPlayerPiP(ipcMain, getMainWindow);
 const brandingRuntime = require('./services/branding-runtime.cjs').createBrandingRuntime({
     app, shell, getMainWindow, getTray: () => winState.tray,
     resources: path.join(DESKTOP_DIR, '..', 'resources', 'branding'), logger,
@@ -297,6 +298,7 @@ const torrentRuntimeApi = require('./ipc/ipc-torrent.cjs')(ipcMain, app, fs, pat
 require('./ipc/ipc-system.cjs')(ipcMain, app, dialog, autoUpdater, fs, path, logger, getMainWindow, appCID, isDev);
 require('./ipc/ipc-translate.cjs')({ ipcMain, app, dialog, getMainWindow });
 require('./ipc/ipc-theme.cjs')(ipcMain, app, fs, path, windowBackdrop);
+require('./ipc/ipc-wallpaper.cjs')(ipcMain, app, getMainWindow);
 require('./ipc/ipc-media.cjs')(ipcMain, app, logger);
 require('./ipc/ipc-debrid.cjs')(ipcMain);
 require('./ipc/ipc-home-server.cjs')(ipcMain, app, fs, path, logger, getMainWindow, {

@@ -14,7 +14,7 @@
  *      working extractor (unzip -> bsdtar -> PowerShell Expand-Archive),
  *   3. writes the platform-correct path.txt.
  *
- * Safe to run every install: it only acts when Electron is actually broken.
+ * Each repair checks the installed files before making changes.
  */
 const fs = require('fs');
 const os = require('os');
@@ -22,6 +22,21 @@ const path = require('path');
 const { spawnSync } = require('child_process');
 
 function log(msg) { console.log(`[fix-electron-install] ${msg}`); }
+
+function patchWebTorrentInfoHash() {
+  const torrentFile = path.join(__dirname, '..', 'node_modules', 'webtorrent', 'lib', 'torrent.js');
+  if (!fs.existsSync(torrentFile)) return;
+
+  // WebTorrent 2.x passes an already-hexadecimal string to a byte-array converter.
+  const conversion = 'arr2hex(parsedTorrent.infoHash).substring(0, 7)';
+  const source = fs.readFileSync(torrentFile, 'utf8');
+  if (!source.includes(conversion)) return;
+
+  fs.writeFileSync(torrentFile, source.replaceAll(conversion, 'parsedTorrent.infoHash.substring(0, 7)'));
+  log('Fixed the WebTorrent startup crash when parsing an info hash');
+}
+
+patchWebTorrentInfoHash();
 
 const electronDir = path.join(__dirname, '..', 'node_modules', 'electron');
 if (!fs.existsSync(electronDir)) {

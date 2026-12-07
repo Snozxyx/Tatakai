@@ -16,6 +16,11 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 public class NativePlayerPlugin extends Plugin {
     @Nullable private static volatile NativePlayerPlugin instance;
 
+    @Nullable static androidx.fragment.app.FragmentActivity hostActivity() {
+        NativePlayerPlugin plugin = instance;
+        return plugin == null ? null : plugin.getActivity();
+    }
+
     @Override
     public void load() {
         instance = this;
@@ -42,6 +47,7 @@ public class NativePlayerPlugin extends Plugin {
         }
         Intent intent = new Intent(getActivity(), activityClass);
         intent.putExtra("sessionId", call.getString("sessionId", ""));
+        intent.putExtra(PlayerActivity.EXTRA_CINEMA, "cinema".equals(call.getString("presentation")));
         intent.putExtra("mimeType", call.getString("mimeType", ""));
         intent.putExtra("mediaId", call.getString("mediaId", ""));
         intent.putExtra("episodeId", call.getString("episodeId", ""));
@@ -52,6 +58,10 @@ public class NativePlayerPlugin extends Plugin {
         intent.putExtra("canChangeSource", call.getBoolean("canChangeSource", false));
         intent.putExtra("canBrowseQueue", call.getBoolean("canBrowseQueue", false));
         intent.putExtra("playWhenReady", call.getBoolean("playWhenReady", true));
+        intent.putExtra("autoPiP", call.getBoolean("autoPiP", false));
+        intent.putExtra("restoreVideo", call.getBoolean("restoreVideo", false));
+        intent.putExtra("artwork", call.getString("artwork", ""));
+        intent.putExtra("subtitlePreferences", call.getObject("subtitlePreferences", new JSObject()).toString());
         intent.putExtra(PlayerActivity.EXTRA_URL, url);
         String title = call.getString("title", "");
         intent.putExtra(PlayerActivity.EXTRA_TITLE, title == null ? "" : title);

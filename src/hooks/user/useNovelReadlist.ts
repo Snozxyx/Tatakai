@@ -15,6 +15,7 @@ import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
 import { toast } from 'sonner';
 import { updateMalMangaStatus } from '@/lib/mal';
+import { isIncognitoEnabled } from '@/lib/incognito';
 import { mapTatakaiMangaStatusToAniList, updateAniListMangaStatus } from '@/lib/externalIntegrations';
 
 export type NovelReadlistStatus = 'plan_to_read' | 'reading' | 'completed' | 'on_hold' | 'dropped';
@@ -59,6 +60,7 @@ export interface UpsertNovelReadlistInput {
   totalParagraphs?: number | null;
   lastTranslator?: string | null;
   silentToast?: boolean;
+  insertOnly?: boolean;
 }
 
 const normalizeStatus = (v: unknown): NovelReadlistStatus => {
@@ -164,15 +166,16 @@ export function useUpsertNovelReadlist() {
         last_scanlator: input.lastTranslator ?? null,
         updated_at: new Date().toISOString(),
       };
-      const { data, error } = await supabase
+      const write = supabase
         .from('manga_readlist')
-        .upsert(preserveNovelReadlistFields(payload, input), { onConflict: 'user_id,manga_id' })
-        .select()
-        .single();
+        .upsert(preserveNovelReadlistFields(payload, input), { onConflict: 'user_id,manga_id', ignoreDuplicates: input.insertOnly })
+        .select();
+      const { data, error } = await (input.insertOnly ? write.maybeSingle() : write.single());
       if (error) throw error;
-      return toItem(data);
+      return data ? toItem(data) : null;
     },
     onSuccess: (item, input) => {
+      if (!item) return;
       queryClient.invalidateQueries({ queryKey: ['novel-readlist'] });
       queryClient.invalidateQueries({ queryKey: ['novel-readlist-item'] });
       queryClient.invalidateQueries({ queryKey: ['manga-continue-reading'] });
@@ -226,7 +229,9 @@ export function useUpsertNovelReadlist() {
         toast.success(action);
       }
     },
-    onError: () => toast.error(uiI18n.t('app.could_not_save_novel_8c9b7cfa')),
+    onError: (_error, input) => {
+      if (!input.insertOnly) toast.error(uiI18n.t('app.could_not_save_novel_8c9b7cfa'));
+    },
   });
 }
 
@@ -273,7 +278,7 @@ export function useSaveNovelReadingProgress() {
       anilistId?: number | null;
       malId?: number | null;
     }) => {
-      if (!user?.id) return null;
+      if (!user?.id || isIncognitoEnabled()) return null;
       const payload: any = {
         user_id: user.id,
         manga_id: String(input.novelId),

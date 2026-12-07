@@ -16,6 +16,7 @@ const MAX_FONT_BYTES = 3 * 1024 * 1024;
 
 interface StoredFont {
   name: string; // original filename, for display
+  family?: string;
   dataUrl: string; // data: URL of the font file
 }
 
@@ -59,6 +60,9 @@ export async function ensureCustomSubtitleFontLoaded(): Promise<void> {
 /** The display name of the stored custom font, or null if none. */
 export function getCustomSubtitleFontDataUrl(): string | undefined { return readStored()?.dataUrl; }
 
+// libass uses the font's internal family rather than the FontFace CSS alias.
+export function getSubtitleFontFamilyName(): string | undefined { return readStored()?.family; }
+
 export function getCustomSubtitleFontName(): string | null {
   return readStored()?.name ?? null;
 }
@@ -67,6 +71,30 @@ export function getCustomSubtitleFontName(): string | null {
  * Store and register a user-picked font file. Returns the display name on
  * success; throws with a user-facing message on failure (too big / unreadable).
  */
+async function readOpenTypeFamily(file: File) {
+  const bytes = new DataView(await file.arrayBuffer());
+  if (bytes.byteLength < 12) return undefined;
+  const decoder = new TextDecoder('utf-16be');
+  const tables = bytes.getUint16(4);
+  for (let i = 0; i < tables; i++) {
+    const table = 12 + i * 16;
+    if (bytes.getUint32(table) !== 0x6e616d65) continue;
+    const offset = bytes.getUint32(table + 8);
+    const count = bytes.getUint16(offset + 2);
+    const storage = offset + bytes.getUint16(offset + 4);
+    for (const nameId of [16, 1]) {
+      for (let j = 0; j < count; j++) {
+        const record = offset + 6 + j * 12;
+        if (bytes.getUint16(record) !== 3 || bytes.getUint16(record + 6) !== nameId) continue;
+        const from = storage + bytes.getUint16(record + 10);
+        const length = bytes.getUint16(record + 8);
+        return decoder.decode(new Uint8Array(bytes.buffer, from, length)).trim();
+      }
+    }
+  }
+  return undefined;
+}
+
 export async function setCustomSubtitleFont(file: File): Promise<string> {
   if (file.size > MAX_FONT_BYTES) {
     throw new Error("Font file is too large (max 3 MB).");
@@ -84,7 +112,8 @@ export async function setCustomSubtitleFont(file: File): Promise<string> {
   await registerFont(dataUrl);
   registered = true;
 
-  const entry: StoredFont = { name: file.name, dataUrl };
+  const family = await readOpenTypeFamily(file).catch(() => undefined);
+  const entry: StoredFont = { name: file.name, dataUrl, family };
   localStorage.setItem(STORAGE_KEY, JSON.stringify(entry));
   window.dispatchEvent(new CustomEvent(CUSTOM_SUBTITLE_FONT_UPDATED_EVENT));
   return file.name;

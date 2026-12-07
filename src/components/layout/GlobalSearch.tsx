@@ -1,5 +1,7 @@
 import { contentModePath, getAdultMode } from '@/lib/adultMode';
 import { useEffect, useRef, useState } from 'react';
+import { OPEN_GLOBAL_SEARCH } from '@/lib/globalSearchEvents';
+import { rememberSearch } from '@/lib/searchHistory';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { Search } from 'lucide-react';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/dialog';
@@ -13,6 +15,17 @@ export function GlobalSearch() {
   const previousFocus = useRef<HTMLElement | null>(null);
   const location = useLocation();
   const navigate = useNavigate();
+  useEffect(() => {
+    const launch = () => {
+      if (!open) {
+        previousFocus.current = document.activeElement as HTMLElement;
+        setPortalContainer(document.fullscreenElement as HTMLElement | null);
+      }
+      setOpen(true);
+    };
+    window.addEventListener(OPEN_GLOBAL_SEARCH, launch);
+    return () => window.removeEventListener(OPEN_GLOBAL_SEARCH, launch);
+  }, [open]);
   useEffect(() => { setOpen(false); }, [location.key]);
   useEffect(() => {
     const handler = (event: KeyboardEvent) => {
@@ -31,16 +44,13 @@ export function GlobalSearch() {
     return () => window.removeEventListener('keydown', handler, true);
   }, [open]);
   const remember = (term: string) => {
-    try {
-      const history = JSON.parse(localStorage.getItem('tatakai_search_history') || '[]');
-      localStorage.setItem('tatakai_search_history', JSON.stringify([term, ...(Array.isArray(history) ? history : []).filter(item => item !== term)].slice(0, 10)));
-    } catch { /* Search remains usable without storage. */ }
+    rememberSearch(term);
     setOpen(false);
   };
   return <Dialog open={open} onOpenChange={setOpen}>
     <DialogContent portalContainer={portalContainer} className="z-[300] max-w-xl gap-3 p-4 sm:p-6" overlayClassName="z-[299]"
       onOpenAutoFocus={event => { event.preventDefault(); input.current?.focus(); input.current?.select(); }}
-      onCloseAutoFocus={event => { event.preventDefault(); if (previousFocus.current?.isConnected) previousFocus.current.focus(); }}
+      onCloseAutoFocus={event => { event.preventDefault(); const target = previousFocus.current?.isConnected ? previousFocus.current : (document.getElementById('cinema-search-trigger') ?? document.getElementById('morpher-search-trigger')); target?.focus(); }}
       onKeyDown={event => {
         if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
         const items = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('input, [data-search-results] button'));

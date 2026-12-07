@@ -1,5 +1,9 @@
+import { PageLoader } from '@/components/layout/PageLoader';
 const WatchlistPage = lazy(() => import('../pages/base/WatchlistPage'));
-import { lazy, Suspense, useEffect, useState } from 'react';
+const LibraryComparisonPage = lazy(() => import('../pages/base/LibraryComparisonPage'));
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { getFloatingPlayer, subscribeFloatingPlayer, setFloatingRouteRestorer } from '@/core/player/floating-player';
+import { WatchRouteActiveContext } from '@/components/video/PlaybackSurface';
 import { useRoutePreload } from '@/hooks/ui/useRoutePreload';
 import TVLinkPage from '@/pages/tv/TVLinkPage';
 const TVLayoutCustomizationPage = lazy(() => import('@/pages/tv/TVLayoutCustomizationPage'));
@@ -78,6 +82,7 @@ const TierListEditPage = lazy(() => import("../pages/profile/TierListEditPage"))
 const PlaylistsPage = lazy(() => import("../pages/profile/PlaylistPage"));
 const { PlaylistViewPage } = { PlaylistViewPage: lazy(() => import("../pages/profile/PlaylistPage").then(m => ({ default: m.PlaylistViewPage }))) };
 const PublicPlaylistPage = lazy(() => import("../pages/profile/PublicPlaylistPage"));
+const SharedWrappedPage = lazy(() => import("@/pages/profile/SharedWrappedPage"));
 const WrappedPage = lazy(() => import("../pages/profile/WrappedPage"));
 const OfflineLibraryPage = lazy(() => import("../pages/profile/OfflineLibraryPage"));
 const MessagesPage = lazy(() => import("../pages/community/MessagesPage"));
@@ -118,12 +123,6 @@ const MobileOfflinePage = lazy(() => import("../pages/error/MobileOfflinePage"))
 const AdultCatalogPage = lazy(() => import('@/pages/adult/AdultCatalogPage'));
 const AdultGalleryPage = lazy(() => import('@/pages/adult/AdultGalleryPage'));
 const AdultTrendingPage = lazy(() => import('@/pages/adult/AdultTrendingPage'));
-const PageLoader = () => (
-  <div role="status" aria-label="Loading page" className="min-h-screen bg-background flex items-center justify-center">
-    <div className="w-8 h-8 border-4 border-primary border-t-transparent rounded-full animate-spin" />
-  </div>
-);
-
 import { extensionRegistry } from '@/core/extensions/ExtensionRegistry';
 import { bootstrapExtensions } from '@/core/extensions/bootstrapExtensions';
 
@@ -449,6 +448,46 @@ function ExternalIdRedirect({ type }: { type: 'mal' | 'anilist' }) {
   return <PageLoader />;
 }
 
+function RetainedWatchRoutes() {
+  const location = useLocation();
+  const navigate = useNavigate();
+  const completingExpansion = useRef<(() => void) | null>(null);
+  const floating = useSyncExternalStore(subscribeFloatingPlayer, getFloatingPlayer, () => null);
+  const watching = /^(?:\/(?:adult\/)?watch\/[^/]+|\/x\/[^/]+\/[^/]+\/watch\/[^/]+\/[^/]+)\/?$/.test(location.pathname);
+  const [wasWatching, setWasWatching] = useState(watching);
+  const previous = useRef(location);
+  useLayoutEffect(() => setFloatingRouteRestorer(after => {
+    if (watching) { after(); return; }
+    completingExpansion.current = after;
+    const last = previous.current;
+    navigate({ pathname: last.pathname, search: last.search, hash: last.hash }, { state: last.state });
+  }), [navigate, watching]);
+  const changedWatch = watching && (previous.current.pathname !== location.pathname || previous.current.search !== location.search);
+  useLayoutEffect(() => {
+    setWasWatching(watching);
+    if (!watching) return;
+    if (changedWatch) floating?.close();
+    previous.current = location;
+    const complete = completingExpansion.current;
+    completingExpansion.current = null;
+    complete?.();
+  }, [changedWatch, floating, location, watching]);
+  // Give the watch player one commit to open its miniplayer before unmounting the route.
+  if (!watching && !wasWatching && !floating) return null;
+  const keepingInPagePlayer = !watching && (wasWatching || floating?.inPlace);
+  return <div hidden={!watching && !keepingInPagePlayer} data-watch-route-retained={keepingInPagePlayer || undefined}>
+    <WatchRouteActiveContext.Provider value={watching}>
+      <Suspense fallback={<PageLoader />}>
+        <Routes location={watching ? location : previous.current}>
+          <Route path="/adult/watch/:episodeId" element={<WebWatchGate><WatchPage /></WebWatchGate>} />
+          <Route path="/watch/:episodeId" element={<ProtectedRoute><WebWatchGate><WatchPage /></WebWatchGate></ProtectedRoute>} />
+          <Route path="/x/:namespace/:sourceId/watch/:id/:episodeId" element={<ProtectedRoute><WebWatchGate><CustomWatchPage /></WebWatchGate></ProtectedRoute>} />
+        </Routes>
+      </Suspense>
+    </WatchRouteActiveContext.Provider>
+  </div>;
+}
+
 const AppRoutes = () => {
   useRoutePreload();
   const { isBanned } = useAuth();
@@ -462,6 +501,8 @@ const AppRoutes = () => {
   const routeSection = location.pathname.split('/')[1] || 'root';
 
   return (
+    <>
+    <RetainedWatchRoutes />
     <Suspense key={routeSection} fallback={<PageLoader />}>
       <div key={routeSection} className="route-enter">
       <Routes>
@@ -474,6 +515,7 @@ const AppRoutes = () => {
         <Route path="/char/:charname" element={<CharacterPage />} />
         <Route path="/character/:charname" element={<CharacterPage />} />
         <Route path="/watchlist" element={<ProtectedRoute><WatchlistPage /></ProtectedRoute>} />
+        <Route path="/library/compare" element={<ProtectedRoute><LibraryComparisonPage /></ProtectedRoute>} />
         <Route path="/extensions/manage" element={<ProtectedRoute><ExtensionHubPage key="management" management /></ProtectedRoute>} />
         <Route path="/extensions" element={<ProtectedRoute><ExtensionHubPage key="discovery" /></ProtectedRoute>} />
         <Route path="/extensions/:extensionId" element={<ProtectedRoute><ExtensionDetailPage /></ProtectedRoute>} />
@@ -492,9 +534,11 @@ const AppRoutes = () => {
         <Route path="/adult/novel/discover" element={<NovelGenreBrowsePage />} />
         <Route path="/adult/genre" element={<GenrePage />} />
         <Route path="/adult/genre/:genre" element={<GenrePage />} />
+        <Route path="/adult/manga/genre" element={<MangaGenreBrowsePage />} />
         <Route path="/adult/manga/genre/:genre" element={<MangaGenreBrowsePage />} />
+        <Route path="/adult/novel/genre" element={<NovelGenreBrowsePage />} />
         <Route path="/adult/novel/genre/:genre" element={<NovelGenreBrowsePage />} />
-        <Route path="/adult/watch/:episodeId" element={<WebWatchGate><WatchPage /></WebWatchGate>} />
+        <Route path="/adult/watch/:episodeId" element={null} />
         <Route path="/adult/anime/:animeId" element={<AnimePage />} />
         <Route path="/adult/manga/read/:mangaId" element={<WebWatchGate mode="read"><MangaReaderPage /></WebWatchGate>} />
         <Route path="/adult/novel/read/:novelId" element={<WebWatchGate mode="read"><NovelReaderPage /></WebWatchGate>} />
@@ -528,9 +572,9 @@ const AppRoutes = () => {
         <Route path="/custom-providers" element={<ProtectedRoute><CustomProvidersPage /></ProtectedRoute>} />
         <Route path="/x/:namespace/:sourceId" element={<ProtectedRoute><CustomHomePage /></ProtectedRoute>} />
         <Route path="/x/:namespace/:sourceId/info/:id" element={<ProtectedRoute><CustomInfoPage /></ProtectedRoute>} />
-        <Route path="/x/:namespace/:sourceId/watch/:id/:episodeId" element={<ProtectedRoute><WebWatchGate><CustomWatchPage /></WebWatchGate></ProtectedRoute>} />
+        <Route path="/x/:namespace/:sourceId/watch/:id/:episodeId" element={null} />
         <Route path="/x/:namespace/:sourceId/read/:id/:chapterId" element={<ProtectedRoute><WebWatchGate mode="read"><CustomReadPage /></WebWatchGate></ProtectedRoute>} />
-        <Route path="/watch/:episodeId" element={<ProtectedRoute><WebWatchGate><WatchPage /></WebWatchGate></ProtectedRoute>} />
+        <Route path="/watch/:episodeId" element={null} />
         <Route path="/downloads" element={<ProtectedRoute>{isMobileApp ? <MobileOfflinePage /> : <OfflineLibraryPage />}</ProtectedRoute>} />
         <Route path="/offline-library" element={<ProtectedRoute><OfflineLibraryPage /></ProtectedRoute>} />
         <Route path="/offline" element={<ProtectedRoute><OfflineLibraryPage /></ProtectedRoute>} />
@@ -581,6 +625,7 @@ const AppRoutes = () => {
         <Route path="/p/:shareSlug" element={<PublicPlaylistPage />} />
         <Route path="/playlist/:playlistId" element={<PlaylistViewPage />} />
         <Route path="/stats" element={<ProtectedRoute><WrappedPage /></ProtectedRoute>} />
+        <Route path="/wrapped/:atUsername" element={<SharedWrappedPage />} />
         <Route path="/wrapped" element={<ProtectedRoute><WrappedPage /></ProtectedRoute>} />
         <Route path="/isshoni/room/:roomId" element={<ProtectedRoute><WatchRoomPage /></ProtectedRoute>} />
         <Route path="/user/:username" element={<ProtectedRoute><ProfilePage /></ProtectedRoute>} />
@@ -590,6 +635,7 @@ const AppRoutes = () => {
       </Routes>
       </div>
     </Suspense>
+    </>
   );
 };
 

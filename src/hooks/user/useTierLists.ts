@@ -1,8 +1,17 @@
 import uiI18n from '@/lib/uiI18n';
 import { useUiTranslation } from '@/hooks/ui/useUiTranslation';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useInfiniteQuery, useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
+import type { Tables } from '@/integrations/supabase/types';
 import { useAuth } from '@/contexts/AuthContext';
+import { relatedCollectionRefs, type RelatedTitle } from '@/lib/relatedTitle';
+import {
+  RELATED_COLLECTION_PAGE_SIZE,
+  relatedCollectionCursorFilter,
+  relatedCollectionPage,
+  type RelatedCollectionCursor,
+  type RelatedCollectionPage,
+} from '@/lib/relatedCollectionPage';
 
 export interface TierListItem {
   anime_id: string;
@@ -45,6 +54,50 @@ function normalizeTierListRow(row: any): TierList {
     title: row?.title || row?.name,
     items: (row?.items || row?.tiers || []) as TierListItem[],
   } as TierList;
+}
+
+async function enrichTierLists(rows: Tables<'tier_lists'>[], viewerId?: string): Promise<TierList[]> {
+  if (rows.length === 0) return [];
+
+  const userIds = [...new Set(rows.map(row => row.user_id))];
+  const [{ data: profiles }, { data: likes }] = await Promise.all([
+    supabase.from('profiles').select('user_id, display_name, avatar_url, username').in('user_id', userIds),
+    viewerId
+      ? supabase.from('tier_list_likes').select('tier_list_id').eq('user_id', viewerId).in('tier_list_id', rows.map(row => row.id))
+      : { data: null },
+  ]);
+  const profilesByUser = new Map(profiles?.map(profile => [profile.user_id, profile]));
+  const likedIds = new Set(likes?.map(like => like.tier_list_id));
+
+  return rows.map(row => ({
+    ...normalizeTierListRow(row),
+    profiles: profilesByUser.get(row.user_id) ?? null,
+    user_liked: likedIds.has(row.id),
+  }));
+}
+
+export function useRelatedTierLists(title: RelatedTitle) {
+  const { user } = useAuth();
+  const refs = relatedCollectionRefs(title);
+  return useInfiniteQuery({
+    queryKey: ['tier_lists', 'related', title.kind, refs, user?.id ?? 'guest'],
+    enabled: refs.length > 0,
+    initialPageParam: null as RelatedCollectionCursor | null,
+    queryFn: async ({ pageParam, signal }): Promise<RelatedCollectionPage<TierList>> => {
+      let query = supabase.rpc('related_title_tier_lists', { p_collection_refs: refs })
+        .order('created_at', { ascending: false, nullsFirst: false })
+        .order('id', { ascending: false })
+        .limit(RELATED_COLLECTION_PAGE_SIZE + 1)
+        .abortSignal(signal);
+      if (pageParam) query = query.or(relatedCollectionCursorFilter(pageParam));
+
+      const { data, error } = await query;
+      if (error) throw error;
+      const { items, nextCursor } = relatedCollectionPage(data ?? []);
+      return { items: await enrichTierLists(items, user?.id), nextCursor };
+    },
+    getNextPageParam: page => page.nextCursor,
+  });
 }
 
 function isSchemaColumnError(error: any): boolean {
@@ -207,12 +260,13 @@ export function useUserTierLists(userId?: string) {
 }
 
 // Fetch public tier lists
-export function usePublicTierLists(limit = 20) {
+export function usePublicTierLists(limit = 20, enabled = true) {
   useUiTranslation();
   const { user } = useAuth();
 
   return useQuery({
     queryKey: ['tier_lists', 'public', limit, user?.id ?? 'guest'],
+    enabled,
     queryFn: async () => {
       const primary = await supabase
         .from('tier_lists')
@@ -239,32 +293,7 @@ export function usePublicTierLists(limit = 20) {
         data = fallback.data;
       }
 
-      // Fetch profiles for all users
-      const userIds = [...new Set(data?.map(t => t.user_id) || [])];
-      const { data: profiles } = await supabase
-        .from('profiles')
-        .select('user_id, display_name, avatar_url, username')
-        .in('user_id', userIds);
-      
-      const profileMap = new Map(profiles?.map(p => [p.user_id, p]) || []);
-
-      // Check if user has liked each tier list
-      let likedIds = new Set<string>();
-      if (user && data) {
-        const { data: likes } = await supabase
-          .from('tier_list_likes')
-          .select('tier_list_id')
-          .eq('user_id', user.id)
-          .in('tier_list_id', data.map(t => t.id));
-
-        likedIds = new Set(likes?.map(l => l.tier_list_id) || []);
-      }
-
-      return (data || []).map(t => ({
-        ...normalizeTierListRow(t),
-        profiles: profileMap.get(t.user_id) || null,
-        user_liked: likedIds.has(t.id)
-      })) as unknown as TierList[];
+      return enrichTierLists(data ?? [], user?.id);
     },
   });
 }

@@ -1,0 +1,45 @@
+import { mock } from 'bun:test';
+import assert from 'node:assert/strict';
+import React, { act, forwardRef, useState } from 'react';
+import { createRoot } from 'react-dom/client';
+import { JSDOM } from 'jsdom';
+
+const dom = new JSDOM('<!doctype html><html><body><button id="opener">Open media</button><div id="root"></div></body></html>', { url: 'https://tatakai.test/' });
+for (const name of ['window', 'document', 'navigator', 'HTMLElement', 'HTMLInputElement', 'HTMLButtonElement', 'HTMLImageElement', 'Element', 'Node', 'NodeFilter', 'Event', 'CustomEvent', 'MouseEvent', 'MutationObserver', 'getComputedStyle']) Object.defineProperty(globalThis, name, { configurable: true, value: name === 'getComputedStyle' ? dom.window.getComputedStyle.bind(dom.window) : (dom.window as any)[name] });
+Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true, requestAnimationFrame: (callback: any) => setTimeout(callback, 0), cancelAnimationFrame: clearTimeout });
+mock.module('../../src/hooks/ui/useMotionPreference', () => ({ useMotionPreference: () => false }));
+mock.module('../../src/lib/media/imageUrl', () => ({ optimizedImageUrl: (url: string) => url }));
+mock.module('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
+const MotionDiv = forwardRef<any, any>(({ initial, animate, transition, ...props }, ref) => <div ref={ref} {...props} />);
+mock.module('framer-motion', () => ({ motion: { div: MotionDiv } }));
+const { MorpherLightboxViewer } = await import('../../src/components/media/MorpherLightboxViewer');
+const opener = document.getElementById('opener')!;
+const focusEvents: string[] = [];
+document.addEventListener('focusin', event => { const node = event.target as HTMLElement; focusEvents.push(node.id || node.getAttribute('aria-label') || node.tagName); });
+const originalFocus = opener.focus.bind(opener);
+opener.focus = (options?: FocusOptions) => { focusEvents.push(`opener.focus connected=${opener.isConnected}`); originalFocus(options); };
+const root = createRoot(document.getElementById('root')!);
+function App() {
+  const [open, setOpen] = useState(true);
+  return <MorpherLightboxViewer images={[{ url: 'https://images.example/photo.png', alt: 'Photo', width: 480, height: 320 }]} index={0} open={open} originIndex={0} opener={opener} onOpenChange={setOpen} onIndexChange={() => {}} onDownload={() => {}} onExternal={() => {}} busy={false} />;
+}
+await act(async () => { root.render(<App />); });
+const close = document.querySelector<HTMLButtonElement>('[aria-label="common.close"]')!;
+assert(close, 'Close action is available');
+assert.equal(document.activeElement, close, 'Opening focuses the close action');
+await act(async () => { document.querySelector('img')!.dispatchEvent(new Event('load')); });
+assert.equal(document.querySelector('[aria-label="common.close"]'), close, 'Media loading retains the same toolbar button');
+assert.equal(document.activeElement, close, 'Media loading retains keyboard focus');
+const zoom = document.querySelector<HTMLButtonElement>('[aria-label="morpher.zoomIn"]')!;
+zoom.focus();
+await act(async () => { zoom.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+assert.equal(document.querySelector('[aria-label="morpher.zoomIn"]'), zoom, 'Zoom keeps the toolbar mounted');
+assert.equal(document.activeElement, zoom, 'Zoom retains keyboard focus');
+assert(document.querySelector('img')!.getAttribute('style')?.includes('scale(1.4)'));
+await act(async () => { close.dispatchEvent(new MouseEvent('click', { bubbles: true })); await new Promise(resolve => setTimeout(resolve, 240)); });
+await act(async () => { await new Promise(resolve => setTimeout(resolve, 240)); });
+await act(async () => { await new Promise(resolve => setTimeout(resolve, 30)); });
+assert.equal(document.querySelector('[role="dialog"]'), null, 'The closing viewer unmounts');
+assert(document.activeElement === opener, `Closing restores focus to the opening control; found ${document.activeElement?.tagName}; events=${focusEvents.join(',')}`);
+await act(async () => { root.unmount(); });
+console.log('MORPHER_LIGHTBOX_FOCUS_OK');

@@ -2,11 +2,14 @@ import { SocialPrivacyControls } from './SocialPrivacyControls';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
-import { AlertTriangle, EyeOff, Globe, History, Search, Shield, Trash2 } from 'lucide-react';
+import { EyeOff, Globe, History, Search, Shield, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
 import { useAuth } from '@/contexts/AuthContext';
-import { useContentSafetySettings } from '@/hooks/user/useContentSafetySettings';
+import { useIncognito } from '@/hooks/user/useIncognito';
+import { setIncognitoEnabled } from '@/lib/incognito';
+import { clearSearchHistory } from '@/lib/searchHistory';
+import { clearRecentTitleVisits } from '@/lib/recentTitleVisits';
 import { useUpdateProfilePrivacy } from '@/hooks/user/useProfileFeatures';
 import { useClearAllWatchHistory } from '@/hooks/user/useWatchHistory';
 import {
@@ -23,7 +26,7 @@ import {
 export function PrivacyPanel({ section }: { section?: string }) {
   const { t } = useTranslation();
   const { user, profile } = useAuth();
-  const { settings: contentSafetySettings, updateSettings: updateContentSafetySettings } = useContentSafetySettings();
+  const incognito = useIncognito();
   const updatePrivacy = useUpdateProfilePrivacy();
   const clearHistory = useClearAllWatchHistory();
 
@@ -65,9 +68,46 @@ export function PrivacyPanel({ section }: { section?: string }) {
     }
   };
 
+  const localPrivacy = (
+    <SettingsSection icon={EyeOff} title={t('privacy.activityPrivacyTitle')}>
+      <SettingRow
+        title={t('privacy.incognitoMode')}
+        description={t('privacy.incognitoDescription')}
+        control={
+          <Switch aria-label={t('privacy.incognitoMode')} checked={incognito} onCheckedChange={setIncognitoEnabled} />
+        }
+      />
+      <SettingRow
+        icon={Search}
+        title={t('privacy.clearSearchHistory')}
+        description={t('privacy.clearSearchHistoryDescription')}
+        control={
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => {
+              try {
+                clearSearchHistory();
+                clearRecentTitleVisits();
+                toast.success(t('privacy.searchCleared'));
+              } catch {
+                toast.error(t('privacy.searchClearFailed'));
+              }
+            }}
+            className="gap-2"
+          >
+            <Trash2 className="h-4 w-4" />
+            {t('privacy.clear')}
+          </Button>
+        }
+      />
+    </SettingsSection>
+  );
+
   if (!user) {
     return (
       <div className="space-y-6">
+        {localPrivacy}
         <SettingsSection icon={Shield} eyebrow={t('privacy.accountEyebrow')} title={t('privacy.profilePrivacyTitle')}>
           <div className="flex flex-col items-center gap-4 py-4 text-center">
             <p className="text-sm text-muted-foreground">{t('privacy.signInPrompt')}</p>
@@ -80,6 +120,7 @@ export function PrivacyPanel({ section }: { section?: string }) {
 
   return (
     <div className="space-y-6">
+      {localPrivacy}
       <SocialPrivacyControls />
 
       <SettingsSection
@@ -162,29 +203,6 @@ export function PrivacyPanel({ section }: { section?: string }) {
               </div>
             )}
           </SettingRow>
-          <SettingRow
-            icon={Search}
-            title={t('privacy.clearSearchHistory')}
-            description={t('privacy.clearSearchHistoryDescription')}
-            control={
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => {
-                  try {
-                    localStorage.removeItem('tatakai_search_history');
-                    toast.success(t('privacy.searchCleared'));
-                  } catch {
-                    toast.error(t('privacy.searchClearFailed'));
-                  }
-                }}
-                className="gap-2"
-              >
-                <Trash2 className="h-4 w-4" />
-                {t('privacy.clear')}
-              </Button>
-            }
-          />
         </div>
       </SettingsSection>
     </div>

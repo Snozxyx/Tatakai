@@ -1,3 +1,5 @@
+import { MANGA_READING_LANGUAGES, preferredMangaLanguage as resolveMangaLanguage, type PreferredMangaLanguage } from '@/lib/reader/mangaSourceSelection';
+import { mediaLanguageLabel } from '@/lib/mediaLanguage';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
@@ -17,17 +19,6 @@ import {
   SettingsBadge,
   SettingsSection,
 } from '@/components/settings/SettingsPrimitives';
-
-type PreferredMangaLanguage = 'auto' | 'jp' | 'en' | 'kr' | 'zh';
-
-const normalizePreferredMangaLanguage = (value: unknown): PreferredMangaLanguage => {
-  const normalized = String(value || '').trim().toLowerCase();
-  if (normalized === 'jp' || normalized.startsWith('ja') || normalized.includes('japanese')) return 'jp';
-  if (normalized === 'kr' || normalized.startsWith('ko') || normalized.includes('korean')) return 'kr';
-  if (normalized === 'zh' || normalized.startsWith('zh') || normalized.includes('chinese')) return 'zh';
-  if (normalized === 'en' || normalized.startsWith('en') || normalized.includes('english')) return 'en';
-  return 'auto';
-};
 
 /**
  * Display: app interface language, title/manga language, Ultra-Lite /
@@ -51,7 +42,7 @@ export function DisplayPanel() {
 
   useEffect(() => {
     if (profile) {
-      setPreferredMangaLanguage(normalizePreferredMangaLanguage((profile as any).preferred_manga_language));
+      setPreferredMangaLanguage(resolveMangaLanguage(profile.preferred_manga_language));
     }
   }, [profile]);
 
@@ -261,6 +252,9 @@ export function DisplayPanel() {
                   <SelectItem value="jp">{t('display.titles.jp')}</SelectItem>
                   <SelectItem value="kr">{t('display.titles.kr')}</SelectItem>
                   <SelectItem value="zh">{t('display.titles.zh')}</SelectItem>
+                  {MANGA_READING_LANGUAGES.filter(value => !['en', 'jp', 'kr', 'zh'].includes(value)).map(value =>
+                    <SelectItem key={value} value={value}>{mediaLanguageLabel(value)}</SelectItem>
+                  )}
                 </SelectContent>
               </Select>
             }

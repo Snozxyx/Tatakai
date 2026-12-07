@@ -397,9 +397,9 @@ describe('TorrentSessionManager — .torrent buffer support', () => {
 
         expect(result.success).toBe(true);
         expect(result.url).toBe(
-            'http://127.0.0.1:8888/' +
+            'http://127.0.0.1:8888/webtorrent/' +
             torrent.infoHash +
-            '/0'
+            '/Season%201%2FEpisode%2001.mp4'
         );
     });
 });

@@ -12,7 +12,6 @@ import {
 } from 'lucide-react';
 
 import { Background } from '@/components/layout/Background';
-import { Sidebar } from '@/components/layout/Sidebar';
 import { MobileNav } from '@/components/layout/MobileNav';
 import { GlassPanel } from '@/components/ui/GlassPanel';
 import { Button } from '@/components/ui/button';
@@ -30,7 +29,6 @@ import { getProxiedImageUrl } from '@/lib/api';
 import { contentGraph, toAnimeCard } from '@/core';
 import { useDebounce } from "@/hooks/ui/useDebounce";
 import { useIsMobile } from "@/hooks/ui/use-mobile";
-import { useIsDesktopApp } from '@/hooks/ui/useIsNativeApp';
 import { cn } from '@/lib/utils';
 
 /* ==============================================================================
@@ -154,7 +152,6 @@ export function WatchRoomCard({ room }: { room: WatchRoom }) {
 export default function IsshoNiPage() {
   useUiTranslation();
   const navigate = useNavigate();
-  const isDesktopApp = useIsDesktopApp();
   const [searchParams] = useSearchParams();
   const { user } = useAuth();
   const isMobile = useIsMobile();
@@ -278,12 +275,11 @@ export default function IsshoNiPage() {
   return (
     <div className="min-h-screen bg-background text-foreground overflow-x-hidden">
       <Background />
-      <Sidebar />
 
       {/* Very subtle top radial gradient instead of glowing blobs */}
       <div className="pointer-events-none absolute inset-x-0 top-0 h-[50vh] bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-white/[0.04] via-background to-background" />
 
-      <main className={`relative z-10 ${isDesktopApp ? 'pl-4' : 'pl-4 md:pl-32'} pr-4 md:pr-6 py-4 md:py-8 max-w-[1600px] mx-auto pb-24 md:pb-8`}>
+      <main className="relative z-10 pl-4 pr-4 md:pr-6 py-4 md:py-8 max-w-[1600px] mx-auto pb-24 md:pb-8">
         
         {/* ================= HERO HEADER ================= */}
         <div className="mb-14">

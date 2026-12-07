@@ -1,5 +1,6 @@
 import uiI18n from '@/lib/uiI18n';
 import { useUiTranslation } from '@/hooks/ui/useUiTranslation';
+import { useIncognito } from '@/hooks/user/useIncognito';
 import { useState, useCallback, useEffect } from 'react';
 import { Button } from '@/components/ui/button';
 import { Loader2, Link2, Trash2, CheckCircle, RefreshCw, ExternalLink } from 'lucide-react';
@@ -37,6 +38,7 @@ import {
 
 export function IntegrationsPanel() {
   useUiTranslation();
+  const incognito = useIncognito();
   const { user, profile, refreshProfile } = useAuth();
 
   // MangaBaka (OAuth2) state — tokens live server-side; the UI only learns
@@ -317,6 +319,11 @@ export function IntegrationsPanel() {
   return (
     <>
       <div className="space-y-6">
+        {user && incognito && (
+          <p role="status" className="rounded-lg bg-muted p-3 text-sm text-muted-foreground">
+            {uiI18n.t('privacy.integrationsPaused')}
+          </p>
+        )}
         {user ? (
           <>
             {/* MyAnimeList */}
@@ -356,6 +363,7 @@ export function IntegrationsPanel() {
                     <Button
                       size="default"
                       onClick={() => void handleMALConnect()}
+                      disabled={incognito}
                       className="gap-2 bg-[#2E51A2] hover:bg-[#2E51A2]/90 px-6 shadow-lg shadow-[#2E51A2]/20"
                     >
                       <ExternalLink className="w-4 h-4" />
@@ -365,7 +373,7 @@ export function IntegrationsPanel() {
                 </div>
               </div>
 
-              {hasMAL && (
+              {hasMAL && !incognito && (
                 <div className="relative mt-5 pt-5 border-t border-white/5">
                   <div className="flex items-center gap-2 text-xs text-muted-foreground">
                     <CheckCircle className="w-3.5 h-3.5 text-success" />
@@ -414,6 +422,7 @@ export function IntegrationsPanel() {
                     <Button
                       size="default"
                       onClick={handleAniListConnect}
+                      disabled={incognito}
                       className="gap-2 bg-[#02A9FF] hover:bg-[#02A9FF]/90 px-6 shadow-lg shadow-[#02A9FF]/20"
                     >
                       <ExternalLink className="w-4 h-4" />
@@ -423,7 +432,7 @@ export function IntegrationsPanel() {
                 </div>
               </div>
 
-              {hasAniList && (
+              {hasAniList && !incognito && (
                 <div className="relative mt-5 pt-5 border-t border-white/5">
                   <div className="flex items-center gap-2 text-xs text-muted-foreground">
                     <CheckCircle className="w-3.5 h-3.5 text-success" />
@@ -480,7 +489,7 @@ export function IntegrationsPanel() {
                     <Button
                       size="default"
                       onClick={() => void handleMangaBakaConnect()}
-                      disabled={isMangaBakaStatusLoading}
+                      disabled={incognito || isMangaBakaStatusLoading}
                       className="gap-2 bg-[#e30047] hover:bg-[#e30047]/90 text-white px-6 shadow-lg shadow-[#e30047]/20"
                     >
                       {isMangaBakaStatusLoading ? (
@@ -498,7 +507,7 @@ export function IntegrationsPanel() {
                 <div className="relative mt-5 pt-5 border-t border-white/5">
                   <div className="flex items-center gap-2 text-xs text-muted-foreground">
                     <CheckCircle className="w-3.5 h-3.5 text-success" />
-                    {uiI18n.t('app.auto_sync_is_active_chapter_updates_push_to_mang_de0c9759')}{' '}
+                    {!incognito && <>{uiI18n.t('app.auto_sync_is_active_chapter_updates_push_to_mang_de0c9759')}{' '}</>}
                     <a
                       href={MANGABAKA_SITE_URL}
                       target="_blank"
@@ -547,7 +556,7 @@ export function IntegrationsPanel() {
                   {hasMAL && (
                     <Button
                       onClick={() => void handleOpenSync('mal')}
-                      disabled={integrationSync.isLoadingPreview}
+                      disabled={incognito || integrationSync.isLoadingPreview}
                       className="gap-2 text-white shadow-md w-full sm:w-auto"
                       style={{ backgroundColor: '#2E51A2' }}
                     >
@@ -562,7 +571,7 @@ export function IntegrationsPanel() {
                   {hasAniList && (
                     <Button
                       onClick={() => void handleOpenSync('anilist')}
-                      disabled={integrationSync.isLoadingPreview}
+                      disabled={incognito || integrationSync.isLoadingPreview}
                       className="gap-2 text-white shadow-md w-full sm:w-auto"
                       style={{ backgroundColor: '#02A9FF' }}
                     >
@@ -577,7 +586,7 @@ export function IntegrationsPanel() {
                   {hasMangaBaka && (
                     <Button
                       onClick={() => void handleOpenSync('mangabaka')}
-                      disabled={integrationSync.isLoadingPreview}
+                      disabled={incognito || integrationSync.isLoadingPreview}
                       className="gap-2 text-white shadow-md w-full sm:w-auto"
                       style={{ backgroundColor: MANGABAKA_ACCENT }}
                     >
@@ -609,7 +618,7 @@ export function IntegrationsPanel() {
 
       {/* Smart Sync approval modal — always shown with manual confirmation required */}
       <SyncPreviewModal
-        isOpen={syncModalOpen}
+        isOpen={syncModalOpen && !incognito}
         onClose={() => setSyncModalOpen(false)}
         onApply={handleApplySyncModal}
         items={integrationSync.previewItems}

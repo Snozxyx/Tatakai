@@ -6,6 +6,8 @@ import { ExtensionStacks } from '@/components/extensions/ExtensionStacks';
 import { ThemedSelect } from '@/components/ui/themed-select';
 import uiI18n from '@/lib/uiI18n';
 import { useUiTranslation } from '@/hooks/ui/useUiTranslation';
+import { useSettingsModal } from '@/contexts/SettingsModalContext';
+import { PILOT_MEDIA_LANGUAGES, mediaLanguageLabel } from '@/lib/mediaLanguage';
 import { isMangaExtension } from '@/core/extensions/store-category';
 import { ECOSYSTEMS } from "@/core/extensions/ecosystems";
 
@@ -172,6 +174,8 @@ export default function ExtensionHubPage({ management = false }: { management?: 
   const isNative = useIsNativeApp();
   const isDesktopApp = useIsDesktopApp();
   const isIos = isIOS();
+  const { openSettings } = useSettingsModal();
+  const [subtitleCategory, setSubtitleCategory] = useState<'official' | 'fan'>();
 
   const [view, setView] = useState(management ? 'library' : 'browse');
   const [visited, setVisited] = useState(() => new Set([management ? 'library' : 'browse']));
@@ -187,6 +191,10 @@ export default function ExtensionHubPage({ management = false }: { management?: 
   const [visibleCount, setVisibleCount] = useState(48);
   useEffect(() => setVisibleCount(48), [search, type, ecosystem, compatibility, language]);
   const [searchParams, setSearchParams] = useSearchParams();
+  useEffect(() => {
+    const query = searchParams.get('q');
+    if (query !== null) setSearch(query);
+  }, [searchParams]);
   const installId = searchParams.get('install')?.trim() || undefined;
   const requestedExtension = useStoreExtensionDetail(installId);
   const handledInstallId = useRef<string | null>(null);
@@ -225,8 +233,12 @@ export default function ExtensionHubPage({ management = false }: { management?: 
 
   const typeFilters = isIos ? TYPE_FILTERS.filter((option) => option.id !== 'torrent') : TYPE_FILTERS;
   const visibleItems = useMemo(
-    () => (isIos ? catalogue.items.filter((item) => item.type !== 'torrent') : catalogue.items).filter(item => (type !== 'manga' || isMangaExtension(item)) && (ecosystem === 'all' || (item.ecosystem || 'tatakai') === ecosystem) && (compatibility === 'all' || (item.compatibility || 'supported') === compatibility)),
-    [catalogue.items, isIos, ecosystem, compatibility, type],
+    () => (isIos ? catalogue.items.filter((item) => item.type !== 'torrent') : catalogue.items)
+      .filter(item => (type !== 'manga' || isMangaExtension(item)) &&
+        (ecosystem === 'all' || (item.ecosystem || 'tatakai') === ecosystem) &&
+        (compatibility === 'all' || (item.compatibility || 'supported') === compatibility) &&
+        (!subtitleCategory || item.subtitleProvenance === subtitleCategory)),
+    [catalogue.items, isIos, ecosystem, compatibility, type, subtitleCategory],
   );
   const visibleFeatured = useMemo(
     () => visibleItems.filter(item => item.isFeatured),
@@ -343,12 +355,33 @@ export default function ExtensionHubPage({ management = false }: { management?: 
           </TabsList> : null}
           <Button variant="outline" asChild><Link to={management ? '/extensions' : '/extensions/manage'}>{uiI18n.t(management ? 'feedback.discoverExtensions' : 'feedback.manageExtensions')}</Link></Button>
           </div>
+          {!management && <div className="mt-5 flex flex-wrap items-center gap-2" aria-label={uiI18n.t('extensions.subtitleCategories', { defaultValue: 'Subtitle categories' })}>
+            {([
+              ['official', uiI18n.t('extensions.officialSubtitles', { defaultValue: 'Official Subtitles' })],
+              ['fan', uiI18n.t('extensions.fanSubtitles', { defaultValue: 'Fan Subtitles' })],
+            ] as const).map(([category, title]) =>
+              <Button key={category} type="button" variant={subtitleCategory === category ? 'secondary' : 'outline'}
+                aria-pressed={subtitleCategory === category} onClick={() => {
+                  setType('all');
+                  setSubtitleCategory(current => current === category ? undefined : category);
+                  setVisibleCount(48);
+                }}>{title}</Button>
+            )}
+            <Button type="button" variant="outline" onClick={() => openSettings('translation')}>
+              {uiI18n.t('extensions.automaticTranslation', { defaultValue: 'Automatic Translation' })}
+            </Button>
+          </div>}
+          {!management && subtitleCategory === 'official' && (
+            <p className="mt-2 text-sm text-muted-foreground">
+              {uiI18n.t('extensions.officialSubtitleAvailability', { defaultValue: 'Official captions also appear in the player when the viewing source provides them.' })}
+            </p>
+          )}
           {view !== 'sources' && <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
-            <PillGroup<TypeFilter> options={typeFilters} value={type} onChange={setType} label={uiI18n.t('app.extension_type_3071e179')} />
+            <PillGroup<TypeFilter> options={typeFilters} value={type} onChange={value => { setType(value); setSubtitleCategory(undefined); }} label={uiI18n.t('app.extension_type_3071e179')} />
             <Button variant="outline" className="min-h-11 gap-2" aria-expanded={filtersOpen} aria-controls="extension-filters" onClick={() => setFiltersOpen(open => !open)}><SlidersHorizontal className="size-4" />{uiI18n.t('extensionWorkspace.filters')}{activeFilters ? ` (${activeFilters})` : ''}</Button>
           </div>}
           {view !== 'sources' && filtersOpen && <div id="extension-filters" className="extension-filters mt-4 grid gap-4 rounded-xl border border-border bg-muted/20 p-4 sm:grid-cols-3">
-        <label className="flex min-w-0 flex-col gap-1.5 text-sm">Language <ThemedSelect value={language} onChange={e=>setLanguage(e.target.value)}><option value="all">All languages</option>{['en','es','ja','hi','fr','de','pt','it','ar','ru','ko','zh','mul','und'].map(code=><option key={code} value={code}>{code==='mul'?'Multilingual':code==='und'?'Not specified':new Intl.DisplayNames(['en'],{type:'language'}).of(code)}</option>)}</ThemedSelect></label>
+        <label className="flex min-w-0 flex-col gap-1.5 text-sm">Language <ThemedSelect value={language} onChange={e=>setLanguage(e.target.value)}><option value="all">All languages</option>{['en','es','ja','hi','fr','de','pt',...PILOT_MEDIA_LANGUAGES,'it','ar','ru','ko','zh','mul','und'].map(code=><option key={code} value={code}>{code==='mul'?'Multilingual':code==='und'?'Not specified':mediaLanguageLabel(code, uiI18n.language)}</option>)}</ThemedSelect></label>
         <label className="flex min-w-0 flex-col gap-1.5 text-sm">{uiI18n.t('app.ecosystem_9f12cdfc')} <ThemedSelect className="w-full rounded-lg" value={ecosystem} onChange={e => setEcosystem(e.target.value)}><option value="all">{uiI18n.t('app.all_ecosystems_73e7f63d')}</option>{ECOSYSTEMS.map(e => <option key={e} value={e}>{e}</option>)}</ThemedSelect></label>
         <label className="flex min-w-0 flex-col gap-1.5 text-sm">{uiI18n.t('app.compatibility_5d60c7dd')} <ThemedSelect className="w-full rounded-lg" value={compatibility} onChange={e => setCompatibility(e.target.value)}><option value="all">{uiI18n.t('app.all_compatibility_376b79c8')}</option>{['supported','limited','external','unavailable'].map(e => <option key={e} value={e}>{uiI18n.t(({"supported":"app.supported_2a5e9b1b","limited":"app.limited_1eb7d5c2","external":"app.external_59d8f3ec","unavailable":"app.unavailable_1d5ee313"})[e])}</option>)}</ThemedSelect></label>
       </div>}

@@ -3,6 +3,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import { supabase } from "@/integrations/supabase/client";
 import { db } from "@/core/db/tatakai-db";
 import { resolveApiV3Base } from "@/lib/api/backendOrigin";
+import { isIncognitoEnabled } from '@/lib/incognito';
 import {
   readCustomCatalog,
   trackedCustomEntry,
@@ -35,6 +36,7 @@ export function useCustomTracker(
   useEffect(() => {
     setError("");
     if (
+      isIncognitoEnabled() ||
       !user ||
       !connected ||
       !link?.syncEnabled ||
@@ -48,7 +50,7 @@ export function useCustomTracker(
     const task = (queues.get(key) || Promise.resolve())
       .catch(() => {})
       .then(async () => {
-        if (disposed) return;
+        if (disposed || isIncognitoEnabled()) return;
         const active = await readCustomCatalog(user.id, catalog.identity);
         if (
           !active?.link?.syncEnabled ||
@@ -67,7 +69,7 @@ export function useCustomTracker(
           throw Error(
             "Sign in to sync extension progress. Your local progress is saved."
           );
-        if (disposed) return;
+        if (disposed || isIncognitoEnabled()) return;
         const total = media.kind === "anime" ? media.episodes : media.chapters;
         const timeout = new AbortController(),
           timer = setTimeout(() => timeout.abort(), 30000);

@@ -1,9 +1,15 @@
 import type { PageCustomization, ShelfSource, CustomShelf } from './customization';
 
 /** Keep unavailable saved identifiers, and append newly introduced sections in their original order. */
-export function arrangeSectionIds(defaultIds: readonly string[], savedOrder?: readonly string[], customIds: readonly string[] = [], feedId?: string): string[] {
-  const ordered = [...new Set([...(savedOrder || []), ...defaultIds])];
-  const added = [...new Set(customIds)].filter(id => !ordered.includes(id));
+export function arrangeSectionIds(
+  defaultIds: readonly string[], savedOrder?: readonly string[], customIds: readonly string[] = [],
+  feedId?: string, defaultBeforeFeed: readonly string[] = [],
+): string[] {
+  const unplaced = new Set(savedOrder && feedId
+    ? defaultBeforeFeed.filter(id => defaultIds.includes(id) && !savedOrder.includes(id))
+    : []);
+  const ordered = [...new Set([...(savedOrder || []), ...defaultIds.filter(id => !unplaced.has(id))])];
+  const added = [...new Set([...unplaced, ...customIds])].filter(id => !ordered.includes(id));
   const insertion = feedId ? ordered.indexOf(feedId) : -1;
   ordered.splice(insertion < 0 ? ordered.length : insertion, 0, ...added);
   return ordered;

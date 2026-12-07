@@ -7,7 +7,7 @@ const require = createRequire(import.meta.url);
 const { prepareHlsCheckpoint } = require('../desktop/runtime/download/hls-checkpoint.cjs');
 const { prepareFileCheckpoint } = require('../desktop/runtime/download/file-checkpoint.cjs');
 const { resolveMediaInput } = require('../desktop/runtime/download/resolve-media-input.cjs');
-const { DownloadRecoveryStore } = require('../desktop/runtime/download/recovery-store.cjs');
+const { DownloadRecoveryStore, getRecoveryStore } = require('../desktop/runtime/download/recovery-store.cjs');
 const resourceIdentity = require('../desktop/runtime/download/resource-identity.cjs');
 const artifacts = path.resolve('.artifacts');
 fs.mkdirSync(artifacts, { recursive: true });
@@ -45,6 +45,7 @@ const server = http.createServer((request, response) => {
     }, 15);
     response.on('close', () => clearInterval(timer));
   } else if (pathname === '/page1.jpg') response.end('complete image one');
+  else if (pathname === '/page3.jpg') response.end('complete image three');
   else if (pathname === '/api/v3/toko/sources') response.end(JSON.stringify({ sources: [
     { sourceType: 'embed', url: 'https://fixture/embed', providerPriority: 0 },
     { sourceType: 'hls', url: `${base}/episode.m3u8`, headers: { Referer: 'https://fixture' }, providerPriority: 1 },
@@ -129,18 +130,20 @@ test('native auto-download resolves installed sources through the watch host and
   expect(await resolveSource({ getBaseUrl: () => null }, 123, 'Fixture', 2)).toBeNull();
 });
 
-test('manga retry skips complete pages, replaces partial files, and never completes a partial chapter', async () => {
+test('manga recovery counts saved pages, reuses them on retry, and prunes completed chapters', async () => {
   const register = require('../desktop/ipc/ipc-manga-download-manager.cjs');
+  const app = { getPath: () => root };
+  const recovery = getRecoveryStore(app);
   const handlers = new Map<string, any>();
   const events: { name: string; data: any }[] = [];
   let terminal: ((value: any) => void) | undefined;
   const bundle = path.join(root, 'fixture-bundle.js'); fs.writeFileSync(bundle, '// fixture');
-  register({ handle: (name: string, handler: any) => handlers.set(name, handler) }, { getPath: () => root }, fs, path,
+  register({ handle: (name: string, handler: any) => handlers.set(name, handler) }, app, fs, path,
     { info() {}, warn() {}, error() {} }, () => ({ isDestroyed: () => false, webContents: { send: (name: string, data: any) => {
       events.push({ name, data }); if (name === 'manga-download-completed' || name === 'manga-download-error') terminal?.({ name, data });
     } } }), {
       registry: { listLoaded: () => ['fixture'], isKillSwitched: () => false, lookup: () => ({ bundlePath: bundle, manifest: { capabilities: ['manga'] } }) },
-      workerPool: { getOrSpawn: async () => {}, invoke: async () => [{ imageUrl: `${base}/page1.jpg` }, { imageUrl: `${base}/page2.jpg` }] },
+      workerPool: { getOrSpawn: async () => {}, invoke: async () => [1, 2, 3].map(page => ({ imageUrl: `${base}/page${page}.jpg` })) },
     });
   const payload = { anilistId: 123, title: 'Fixture Manga', downloadPath: root, chapter: { chapterKey: 'c4', chapterNumber: 4, provider: 'fixture' } };
   const start = async () => {
@@ -150,12 +153,37 @@ test('manga retry skips complete pages, replaces partial files, and never comple
   };
   expect((await start()).name).toBe('manga-download-error');
   const chapterDirectory = path.join(root, 'Manga', 'Fixture Manga', 'Chapter_4');
+  const jobId = 'manga:123:c4';
+  expect(events.filter(event => event.name === 'manga-download-progress').at(-1)?.data)
+    .toMatchObject({ page: 2, totalPages: 3, percent: 66 });
+  const [interrupted] = recovery.summary().jobs;
+  expect(interrupted).toMatchObject({ id: jobId, chapterNumber: 4, pageProgress: { saved: 2, total: 3 } });
   expect(fs.existsSync(path.join(chapterDirectory, 'manifest.json'))).toBe(false);
   fs.writeFileSync(path.join(chapterDirectory, '002.jpg.part'), 'truncated');
   imageAvailable = true;
   const result = await start();
   expect(result.name).toBe('manga-download-completed');
-  expect(result.data.pageCount).toBe(2);
+  expect(result.data.pageCount).toBe(3);
   expect(requests.get('/page1.jpg')).toBe(1);
-  expect(fs.readFileSync(path.join(chapterDirectory, '002.jpg'), 'utf8')).toBe('complete image two');
+  expect(requests.get('/page3.jpg')).toBe(1);
+  const secondPage = path.join(chapterDirectory, '002.jpg');
+  expect(fs.readFileSync(secondPage, 'utf8')).toBe('complete image two');
+  expect(recovery.summary().jobs).toEqual([]);
+
+  const { chapter, ...series } = payload;
+  const restoreStaleJob = () => {
+    recovery.save(jobId, 'manga', { chapter, series });
+    recovery.fail(jobId, interrupted.error);
+  };
+  restoreStaleJob();
+  fs.renameSync(secondPage, `${secondPage}.missing`);
+  expect(recovery.summary().jobs).toMatchObject([{ id: jobId }]);
+  fs.renameSync(`${secondPage}.missing`, secondPage);
+  expect(recovery.summary().jobs).toEqual([]);
+  expect(new DownloadRecoveryStore(root).summary().jobs).toEqual([]);
+
+  restoreStaleJob();
+  events.length = 0;
+  expect(await recovery.resume()).toEqual({ success: true, results: [] });
+  expect(events).toEqual([]);
 }, 15_000);

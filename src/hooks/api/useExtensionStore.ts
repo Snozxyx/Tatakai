@@ -328,7 +328,7 @@ export function useStoreCatalogue({
     let list = Array.from(merged.values());
 
     if (!safety.showAdultEverywhere) list = list.filter(item => !isExplicitExtensionContent(item));
-    if (language !== "all") list = list.filter(item => item.languages?.includes(language));
+    if (language !== "all") list = list.filter(item => item.languages?.some(code => code.toLowerCase() === language.toLowerCase()));
     if (type !== "all") list = list.filter((item) => item.type === type);
     if (needle) {
       const lowered = needle.toLowerCase();

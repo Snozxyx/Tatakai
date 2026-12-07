@@ -16,10 +16,14 @@ const SHARE_API_ORIGIN = (
   "https://api.tatakai.app"
 ).replace(/\/+$/, "");
 
-const SITE_ORIGIN = (process.env.SITE_ORIGIN || "https://tatakai.app").replace(/\/+$/, "");
+const SITE_ORIGIN = (process.env.SITE_ORIGIN || "https://tatakai.app").replace(
+  /\/+$/,
+  ""
+);
 
 const FETCH_TIMEOUT_MS = 2500;
 const CACHE_TTL_MS = 5 * 60 * 1000;
+const WRAPPED_CACHE_TTL_MS = 15 * 1000;
 
 /** Escape a string for use inside a double-quoted HTML attribute. */
 function esc(value) {
@@ -49,7 +53,10 @@ function schemaTypeFor(kind) {
 
 /** Minimal valid JSON-LD for the entity — mirrors entityJsonLd() client-side. */
 function renderJsonLd(meta, canonical, image, siteOrigin) {
-  const desc = String(meta.description || "").replace(/\s+/g, " ").trim().slice(0, 5000);
+  const desc = String(meta.description || "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 5000);
   const node = {
     "@context": "https://schema.org",
     "@type": schemaTypeFor(meta.kind),
@@ -97,11 +104,21 @@ export function createMetaResolver({ fetchImpl = fetch, now = Date.now } = {}) {
       const ctrl = new AbortController();
       const timer = setTimeout(() => ctrl.abort(), FETCH_TIMEOUT_MS);
       try {
-        const url = `${SHARE_API_ORIGIN}/api/public/share/${encodeURIComponent(match.type)}/${encodeURIComponent(match.id)}`;
-        const res = await fetchImpl(url, { signal: ctrl.signal, headers: { accept: "application/json" } });
+        const url = `${SHARE_API_ORIGIN}/api/public/share/${encodeURIComponent(
+          match.type
+        )}/${encodeURIComponent(match.id)}`;
+        const res = await fetchImpl(url, {
+          signal: ctrl.signal,
+          headers: { accept: "application/json" },
+        });
         if (res.ok) {
           const json = await res.json();
-          if (json?.success && typeof json.data?.title === "string" && json.data.title.trim()) value = json.data;
+          if (
+            json?.success &&
+            typeof json.data?.title === "string" &&
+            json.data.title.trim()
+          )
+            value = json.data;
         }
       } catch {
         // A failed lookup should recover promptly instead of keeping the site banner for five minutes.
@@ -110,11 +127,17 @@ export function createMetaResolver({ fetchImpl = fetch, now = Date.now } = {}) {
       }
       cache.delete(key);
       if (cache.size >= 512) cache.delete(cache.keys().next().value);
-      cache.set(key, { value, expires: now() + (value ? CACHE_TTL_MS : 5000) });
+      const ttl =
+        match.type === "wrapped" ? WRAPPED_CACHE_TTL_MS : CACHE_TTL_MS;
+      cache.set(key, { value, expires: now() + (value ? ttl : 5000) });
       return value;
     })();
     pending.set(key, work);
-    try { return await work; } finally { pending.delete(key); }
+    try {
+      return await work;
+    } finally {
+      pending.delete(key);
+    }
   };
 }
 
@@ -130,7 +153,9 @@ export function renderTags(meta, fallbackImage, siteOrigin = SITE_ORIGIN) {
   const title = meta.title || "Tatakai";
   const description = meta.description || "";
   const canonical = `${siteOrigin}${meta.canonicalPath || "/"}`;
-  const image = [meta.imageWide, meta.image, fallbackImage].find((url) => /^https?:\/\//i.test(url || ""));
+  const image = [meta.imageWide, meta.image, fallbackImage].find((url) =>
+    /^https?:\/\//i.test(url || "")
+  );
   const ogType = ogTypeFor(meta.kind);
 
   const lines = [
@@ -148,22 +173,33 @@ export function renderTags(meta, fallbackImage, siteOrigin = SITE_ORIGIN) {
   if (image) {
     lines.push(
       `<meta property="og:image" content="${esc(image)}" />`,
-      `<meta property="og:image:alt" content="${esc(title)}" />`,
+      `<meta property="og:image:alt" content="${esc(title)}" />`
     );
   }
   lines.push(
     `<meta name="twitter:card" content="summary_large_image" />`,
     `<meta name="twitter:title" content="${esc(title)}" />`,
-    `<meta name="twitter:description" content="${esc(description)}" />`,
+    `<meta name="twitter:description" content="${esc(description)}" />`
   );
-  if (image) lines.push(`<meta name="twitter:image" content="${esc(image)}" />`);
-  if (image) lines.push(`<meta name="twitter:image:alt" content="${esc(title)}" />`);
+  if (image)
+    lines.push(`<meta name="twitter:image" content="${esc(image)}" />`);
+  if (image)
+    lines.push(`<meta name="twitter:image:alt" content="${esc(title)}" />`);
   lines.push(
-    `<script type="application/ld+json">${renderJsonLd(meta, canonical, image, siteOrigin)}</script>`,
+    `<script type="application/ld+json">${renderJsonLd(
+      meta,
+      canonical,
+      image,
+      siteOrigin
+    )}</script>`
   );
 
   // Helmet owns these tags after hydration, so client navigation replaces them instead of appending duplicates.
-  return lines.map((l) => `    ${l.replace(/^<(meta|link|script)\b/, '<$1 data-rh="true"')}`).join("\n");
+  return lines
+    .map(
+      (l) => `    ${l.replace(/^<(meta|link|script)\b/, '<$1 data-rh="true"')}`
+    )
+    .join("\n");
 }
 
 const SEO_START = "<!-- SEO:START -->";

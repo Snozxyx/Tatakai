@@ -91,6 +91,7 @@ function rowToNovelItem(media: any): NovelSearchItem | null {
     malId: m?.malId,
     canonicalTitle: title,
     title: { romaji: m?.titleRomaji, english: m?.titleEnglish, native: m?.titleNative },
+    synonyms: m?.synonyms,
     poster: m?.coverImageLarge || m?.coverImageMedium || null,
     banner: m?.bannerImage,
     description: m?.description,
@@ -194,7 +195,7 @@ async function searchAniListNovels(
         Page(page: $page, perPage: $perPage) {
           pageInfo { currentPage lastPage hasNextPage total }
           media(type: MANGA, format: NOVEL, search: $search, genre: $genre, tag_in: $tags, status_in: $statuses, sort: $sort, countryOfOrigin: $origin, isAdult: $adult, startDate_greater: $minDate, startDate_lesser: $maxDate, averageScore_greater: $minScore, averageScore_lesser: $maxScore) {
-            id idMal title { romaji english native } coverImage { large } bannerImage description
+            id idMal title { romaji english native } synonyms coverImage { large } bannerImage description
             format status startDate { year } averageScore popularity isAdult chapters volumes countryOfOrigin
           }
         }

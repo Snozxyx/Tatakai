@@ -3,8 +3,11 @@ import { useUiTranslation } from '@/hooks/ui/useUiTranslation';
 import { resolveThemePalette, useTheme, type ThemeId } from '@/hooks/ui/useTheme';
 import type { CustomThemeDefinitions, ThemeCustomization } from '@/lib/customization';
 import { SettingsSection } from '@/components/settings/SettingsPrimitives';
-import { Check, Palette, Sparkles } from 'lucide-react';
+import { Check, Palette, Sparkles, PanelsTopLeft, Film } from 'lucide-react';
 import { motion } from 'framer-motion';
+import { useMotionPreference } from '@/hooks/ui/useMotionPreference';
+import { useAppThemePresentation } from '@/hooks/ui/useAppThemePresentation';
+import { resolveAppThemePresentation } from '@/lib/appThemePresentation';
 
 /**
  * The swatch for a theme, built from the values `applyTheme` actually writes to
@@ -23,9 +26,11 @@ function swatchGradient(t: ThemeId, definitions?: CustomThemeDefinitions, overri
   return `linear-gradient(135deg, hsl(${c.primary}) 0%, hsl(${c.secondary}) 55%, hsl(${c.accent}) 100%)`;
 }
 
-export interface ThemeSelectorProps { selectedTheme?: ThemeId; onSelectTheme?: (theme: ThemeId) => void; customThemes?: CustomThemeDefinitions; draftOverrides?: Record<string, ThemeCustomization | null> }
-export function ThemeSelector({ selectedTheme, onSelectTheme, customThemes, draftOverrides }: ThemeSelectorProps = {}) {
+export interface ThemeSelectorProps { selectedTheme?: ThemeId; onSelectTheme?: (theme: ThemeId) => void; customThemes?: CustomThemeDefinitions; draftOverrides?: Record<string, ThemeCustomization | null>; target?: 'desktop' | 'mobile' | 'tv' }
+export function ThemeSelector({ selectedTheme, onSelectTheme, customThemes, draftOverrides, target }: ThemeSelectorProps = {}) {
   useUiTranslation();
+  const reduced = useMotionPreference();
+  const morpher = useAppThemePresentation() === 'morpher';
   const { theme, setTheme, themes: savedThemes, themeInfo: savedInfo } = useTheme();
   const themeInfo = { ...savedInfo };
   const themes = [...savedThemes.filter(id => !customThemes || !Object.prototype.hasOwnProperty.call(customThemes, id) || !!customThemes[id])];
@@ -35,8 +40,9 @@ export function ThemeSelector({ selectedTheme, onSelectTheme, customThemes, draf
     themeInfo[id] = { name: definition.name, description: '', icon: '🎨', category: colors.isLight ? 'light' : 'dark', gradient: '' };
   }
 
-  const darkThemes = themes.filter(t => themeInfo[t]?.category === 'dark');
-  const lightThemes = themes.filter(t => themeInfo[t]?.category === 'light');
+  const availableThemes = themes.filter(id => target !== 'tv' || resolveAppThemePresentation(id, customThemes) === 'tatakai');
+  const darkThemes = availableThemes.filter(t => themeInfo[t]?.category === 'dark');
+  const lightThemes = availableThemes.filter(t => themeInfo[t]?.category === 'light');
 
   const renderThemeGrid = (themeList: typeof themes, startIndex: number = 0) => (
     <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-4">
@@ -50,9 +56,9 @@ export function ThemeSelector({ selectedTheme, onSelectTheme, customThemes, draf
             key={t}
             type="button"
             aria-pressed={isActive}
-            initial={{ opacity: 0, y: 20 }}
+            initial={reduced || morpher || t === 'morpher' ? false : { opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: (startIndex + index) * 0.05 }}
+            transition={{ duration: reduced ? 0 : .25, delay: reduced || morpher || t === 'morpher' ? 0 : (startIndex + index) * 0.05 }}
             onClick={() => (onSelectTheme || setTheme)(t)}
             className={`relative p-3 rounded-2xl border-2 transition-all duration-300 text-left group overflow-hidden ${isActive
                 ? 'border-primary bg-primary/10 ring-2 ring-primary/30'
@@ -65,14 +71,16 @@ export function ThemeSelector({ selectedTheme, onSelectTheme, customThemes, draf
             />
 
             {/* Theme icon */}
-            <div className="text-2xl mb-2">{info.icon}</div>
+            <div className="text-2xl mb-2">{t === 'cinema' ? <Film className="size-6" aria-hidden="true" /> : t === 'morpher' ? <PanelsTopLeft className="size-6" aria-hidden="true" /> : info.icon}</div>
 
             {/* Color Preview */}
             <div
               className="w-full h-12 rounded-xl mb-3 border border-white/10 shadow-lg group-hover:shadow-xl transition-shadow relative overflow-hidden"
-              style={{ background: gradient }}
+              style={{ background: t === 'cinema' ? '#0a0a0a' : t === 'morpher' ? '#1d1e20' : gradient }}
             >
-              {isActive && (
+              {t === 'morpher' && <div className="morpher-poster-preview" aria-hidden="true"><span /><span /><span /><span /><span /></div>}
+              {t === 'cinema' && <div className="cinema-theme-swatch" aria-hidden="true"><span /><span /><span /><span /><span /></div>}
+              {isActive && t !== 'morpher' && t !== 'cinema' && (
                 <div className="absolute inset-0 flex items-center justify-center bg-black/20">
                   <Sparkles className="w-5 h-5 text-white animate-pulse" />
                 </div>

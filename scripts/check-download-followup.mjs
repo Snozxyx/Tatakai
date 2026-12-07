@@ -11,7 +11,7 @@ await page.addInitScript(() => {
   window.downloadCalls = [];
   window.electron = {
     getDownloadsDir: async () => '/fixture', getOfflineLibrary: async () => [],
-    getDownloadRecovery: async () => ({autoResume:window.resumePreference!==false,jobs:window.recoveryResumed?[]:[{id:'anime-job',type:'anime',title:'Fixture Anime'},{id:'manga-job',type:'manga',title:'Fixture Manga'}]}),
+    getDownloadRecovery: async () => ({autoResume:window.resumePreference!==false,jobs:window.recoveryResumed?[]:[{id:'anime-job',type:'anime',title:'Fixture Anime'},{id:'manga-job',type:'manga',title:'Fixture Manga',chapterNumber:4,pageProgress:{saved:5,total:10}}]}),
     setDownloadAutoResume: async enabled => {window.resumePreference=enabled;return window.electron.getDownloadRecovery();},
     resumeInterruptedDownloads: async () => {window.recoveryResumed=true;return {success:true,results:[]};},
     manga: { getOfflineLibrary: async () => [] },
@@ -23,7 +23,8 @@ await mockModule('src/hooks/media/useDownload.ts', 'export const useDownload=()=
 await mockModule('src/hooks/media/useMangaDownload.ts', `export const useMangaDownload=()=>({
  downloadStates:{chapter:{jobId:'manga:123:c4',anilistId:123,chapterKey:'c4',title:'Fixture Manga',chapterLabel:'Vol 2 · Ch. 4',status:'downloading',progress:50,page:5,totalPages:10}},
  cancelChapter:async()=>{},enqueueChapter:async()=>({ok:true})});`);
-await mockModule('src/hooks/media/useExtensionSourceStream.ts', `export const resolveExtensionApiBase=async()=>({namespaces:[]}),streamExtensionSources=async(ns,params,timeout,onSources)=>{
+await mockModule('src/hooks/media/useExtensionSourceStream.ts', `export const MOBILE_EXT_BASE='mobile://extensions';
+export const resolveExtensionApiBase=async()=>({namespaces:[]}),streamExtensionSources=async(ns,params,timeout,onSources)=>{
 window.streamCalls=(window.streamCalls||0)+1;
 const sources=[{url:'https://fixture.invalid/ep'+params.episode+'.m3u8',sourceType:'hls',audioLanguage:'ja',providerName:'Fixture'}];
 onSources?.(sources);
@@ -43,13 +44,14 @@ try {
   await page.goto(`${base}/__download-followup`);
   await page.evaluate(async () => {
     const source = await (await fetch('/src/components/anime/SeasonDownloadModal.tsx')).text();
-    const version = source.match(/react\.js\?v=([^"']+)/)[1];
-    const { default: React } = await import(`/node_modules/.vite/deps/react.js?v=${version}`);
-    const { default: { createRoot } } = await import(`/node_modules/.vite/deps/react-dom_client.js?v=${version}`);
+    const [, deps, version] = source.match(/["'](\/[^"']*\/)react\.js(\?v=[^"']+)["']/) ?? [];
+    if (!deps) throw new Error('Could not find the Vite React dependency');
+    const { default: React } = await import(`${deps}react.js${version}`);
+    const { default: { createRoot } } = await import(`${deps}react-dom_client.js${version}`);
     const { SeasonDownloadModal } = await import('/src/components/anime/SeasonDownloadModal.tsx');
     const { default: OfflineLibraryPage } = await import('/src/pages/profile/OfflineLibraryPage.tsx');
     const { DownloadResumeSetting } = await import('/src/components/settings/DownloadResumeSetting.tsx');
-    const { MemoryRouter } = await import(`/node_modules/.vite/deps/react-router-dom.js?v=${version}`);
+    const { MemoryRouter } = await import(`${deps}react-router-dom.js${version}`);
     const h = React.createElement;
     window.root = createRoot(document.getElementById('fixture'));
     window.mountDownload = () => window.root.render(h(SeasonDownloadModal, {
@@ -111,8 +113,9 @@ try {
   await page.screenshot({path:'.artifacts/download-resume-setting-mobile.png'});
   await page.setViewportSize({width:1280,height:900});
   await page.evaluate(() => window.mountLibrary());
+  await page.getByText('5 of 10 pages saved', { exact: false }).waitFor();
   await page.getByRole('button', {name:'Resume interrupted (2)'}).click();
-  await page.getByRole('button', {name:'Resume interrupted (0)'}).waitFor();
+  await page.getByText('Continue interrupted anime and manga downloads from saved progress.').waitFor({ state: 'hidden' });
   await page.screenshot({ path: '.artifacts/manga-active-download.png' });
   await page.getByRole('tab', { name: /History/ }).click();
   await page.getByText('Vol 2 · Ch. 4', { exact: true }).last().waitFor();

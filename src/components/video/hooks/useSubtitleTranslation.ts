@@ -32,7 +32,7 @@ export function rememberCue(text: string, target: string, translated: string) {
   cueCache.set(cacheKey(text, target), translated);
 }
 
-export function useSubtitleTranslation(activeCueLines: string[]): {
+export function useSubtitleTranslation(activeCueLines: string[], mediaKey = ''): {
   lines: string[] | null;
   translating: boolean;
 } {
@@ -40,7 +40,7 @@ export function useSubtitleTranslation(activeCueLines: string[]): {
   const enabled = config.enabled && config.subtitleTranslate;
   const target = resolveTargetLanguage(config.subtitleTargetLanguage || undefined);
   const key = activeCueLines.join('\u0000');
-  const identity = `${target}\u0001${key}`;
+  const identity = `${mediaKey}\u0001${target}\u0001${key}`;
   const [state, setState] = useState<{ identity: string; lines: string[] | null; translating: boolean }>({ identity: '', lines: null, translating: false });
   useEffect(() => {
     if (!enabled || !key.trim()) return;

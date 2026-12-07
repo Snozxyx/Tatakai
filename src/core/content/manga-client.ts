@@ -152,7 +152,7 @@ export type MangaSearchOptions = {
   provider?: MangaSearchProvider;
   genre?: string;
   tags?: string[];
-  tagSource?: 'anilist' | 'mangabaka';
+  tagSource?: 'anilist' | 'mangabaka' | 'pornhwadb';
   types?: string[];
   mangaType?: string;
   statuses?: string[];
@@ -304,7 +304,7 @@ export async function searchManga(
   limit = 20,
   options: MangaSearchOptions = {},
 ): Promise<MangaSearchResult> {
-  if (options.tags?.length) {
+  if (options.tags?.length || options.tagSource === 'pornhwadb') {
     const { searchMangaTags } = await import('./manga-tag-search');
     return searchMangaTags(query, page, limit, options);
   }
@@ -351,6 +351,7 @@ export async function searchManga(
       malId: media?.malId,
       canonicalTitle: media?.titleEnglish || media?.titleRomaji || media?.titleNative || "Untitled",
       title: { romaji: media?.titleRomaji, english: media?.titleEnglish, native: media?.titleNative },
+      synonyms: media?.synonyms,
       poster: media?.coverImageLarge || media?.coverImageMedium || null,
       status: media?.status || "unknown",
       year: media?.startDate?.year ?? null,

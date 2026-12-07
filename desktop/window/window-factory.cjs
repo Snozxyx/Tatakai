@@ -370,7 +370,24 @@ function createMainWindow(deps) {
         winState.mainWindow = null;
     });
 
-    mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+    const sendPlayerVisibility = hidden => {
+        if (!mainWindow.isDestroyed()) mainWindow.webContents.send('player:visibility', hidden);
+    };
+    mainWindow.on('minimize', () => sendPlayerVisibility(true));
+    mainWindow.on('hide', () => sendPlayerVisibility(true));
+    mainWindow.on('restore', () => sendPlayerVisibility(false));
+    mainWindow.on('show', () => sendPlayerVisibility(false));
+    mainWindow.webContents.on('did-create-window', (child, details) => {
+        if (!details.frameName?.startsWith('tatakai-player-pip:')) return;
+        child.removeMenu();
+        child.webContents.on('will-navigate', event => event.preventDefault());
+        child.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+        mainWindow.once('closed', () => { if (!child.isDestroyed()) child.close(); });
+    });
+    mainWindow.webContents.setWindowOpenHandler(details => {
+        const pip = require('./player-pip.cjs').allowPlayerPiP(mainWindow.webContents, details);
+        if (pip) return pip;
+        const { url } = details;
         // Same gate as main.cjs: ad-network and embed-initiated popups are
         // dropped here instead of being forwarded to the system browser.
         const verdict = adBlocker.evaluateWindowOpen(url, { source: 'main-window' });

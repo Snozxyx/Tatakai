@@ -9,6 +9,8 @@ import { getProxiedImageUrl } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { RichEmbedFrame } from '@/components/community/RichEmbedFrame';
 import { useLightbox } from '@/components/media/ImageLightbox';
+import { MediaThumbnail } from '@/components/media/MediaThumbnail';
+import { isVideoMedia } from '@/lib/media/lightbox';
 import { Poll } from './Poll';
 import { TranslatedPostContent } from './TranslatedPostContent';
 import { WatchroomLobbyCard } from './WatchroomFeedItem';
@@ -34,23 +36,22 @@ export function PostImageGrid({ images, spoiler }: { images: string[]; spoiler?:
       )}
     >
       {images.slice(0, 4).map((url, i) => (
-        <img
+        <button type="button"
           key={i}
-          src={getProxiedImageUrl(url)}
-          alt=""
-          loading="lazy"
+          aria-label={uiI18n.t('morpher.viewImage')}
+          disabled={!revealed}
           onClick={(e) => {
             if (!revealed) return;
             e.stopPropagation();
-            open(images.map((u) => ({ url: u })), i);
+            open(images.map((u) => ({ url: u, kind: isVideoMedia({ url: u }) || /\.gif(?:[?#]|$)/i.test(u) ? 'gif' as const : 'image' as const })), i, { trigger: e.currentTarget });
           }}
           className={cn(
-            'w-full object-cover',
-            count === 1 ? 'max-h-[32rem] object-contain' : 'h-40 sm:h-52',
+            'block w-full overflow-hidden text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary',
+            count === 1 ? 'max-h-[32rem]' : 'h-40 sm:h-52',
             count === 3 && i === 0 && 'row-span-2 h-full',
             revealed && 'cursor-zoom-in',
           )}
-        />
+        ><MediaThumbnail src={getProxiedImageUrl(url)} originalUrl={url} kind={isVideoMedia({ url }) || /\.gif(?:[?#]|$)/i.test(url) ? 'gif' : 'image'} className={count === 1 ? 'max-h-[32rem] w-full object-contain' : 'h-full w-full object-cover'} /></button>
       ))}
       {!revealed && (
         <button
@@ -212,16 +213,15 @@ export function PostImageEmbed({ url, alt }: { url: string; alt?: string }) {
   useUiTranslation();
   const { open } = useLightbox();
   return (
-    <div className="overflow-hidden rounded-2xl border border-white/[0.05] bg-black/20">
-      <img
+    <button type="button" aria-label={alt || uiI18n.t('morpher.viewImage')} onClick={event => { event.stopPropagation(); open([{ url, alt, kind: isVideoMedia({ url }) || /\.gif(?:[?#]|$)/i.test(url) ? 'gif' : 'image' }], 0, { trigger: event.currentTarget }); }} className="block w-full overflow-hidden rounded-2xl border border-white/[0.05] bg-black/20 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">
+      <MediaThumbnail
         src={getProxiedImageUrl(url)}
+        originalUrl={url}
+        kind={isVideoMedia({ url }) || /\.gif(?:[?#]|$)/i.test(url) ? 'gif' : 'image'}
         alt={alt || ''}
-        loading="lazy"
-        decoding="async"
-        onClick={(e) => { e.stopPropagation(); open([{ url, alt }], 0); }}
         className="max-h-[32rem] w-full cursor-zoom-in object-contain"
       />
-    </div>
+    </button>
   );
 }
 

@@ -1,6 +1,7 @@
 import { datadogLogs } from '@datadog/browser-logs';
 import type { AnalyticsProvider } from '@/core/extensions/ExtensionRegistry';
 import {captureProductEvent,routeGroup} from '@/lib/posthog';
+import { isIncognitoEnabled } from '@/lib/incognito';
 
 declare global {
     interface Window {
@@ -128,6 +129,7 @@ class AnalyticsService {
     // --- Tracking Methods ---
 
     public trackPageView(path: string, title?: string) {
+        if (isIncognitoEnabled()) return;
         captureProductEvent('page_view',{route_group:routeGroup(path)});
         // Skip tracking when offline
         if (!isOnline()) return;
@@ -155,7 +157,7 @@ class AnalyticsService {
 
     public trackEvent(eventName: string, params?: Record<string, any>) {
         // Skip tracking when offline
-        if (!isOnline()) return;
+        if (!isOnline() || isIncognitoEnabled()) return;
 
         if (typeof window.gtag === 'function') {
             window.gtag('event', eventName, params);

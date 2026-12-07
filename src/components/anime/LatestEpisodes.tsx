@@ -3,12 +3,11 @@ import { useUiTranslation } from '@/hooks/ui/useUiTranslation';
 import { memo, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
-import { useQuery } from "@tanstack/react-query";
 import { ChevronLeft, ChevronRight, Play, Zap } from "lucide-react";
 
 import { HomeSectionHeading } from "@/components/home/HomeSectionHeading";
 import { AnimeCard, getHighQualityPoster } from "@/lib/api";
-import { fetchAniZipMapping } from "@/lib/mapping/anizip";
+import { latestRegularAniZipEpisode, useAniZipMapping } from '@/hooks/api/useAniZipMapping';
 import { Peekable } from "@/components/media/MediaQuickPeek";
 import { peekFromAnime } from "@/components/media/quickPeekStore";
 
@@ -16,42 +15,16 @@ interface LatestEpisodesProps {
   animes: AnimeCard[];
 }
 
-function resolveCardAnilistId(anime: AnimeCard): number | null {
-  if (anime.anilistId && Number.isFinite(anime.anilistId) && anime.anilistId > 0) {
-    return anime.anilistId;
-  }
-  const raw = String(anime.id || "").trim();
-  const prefixed = raw.match(/^anilist[:_-]?(\d+)$/i);
-  if (prefixed?.[1]) return Number(prefixed[1]);
-  if (/^\d+$/.test(raw)) return Number(raw);
-  return null;
+export function useLatestAnimeEpisode(anime: AnimeCard, enabled = true) {
+  const { data } = useAniZipMapping(anime, enabled);
+  return { data: latestRegularAniZipEpisode(data, anime.episodes.sub || anime.episodes.dub) };
 }
 
 function LatestEpisodeCard({ anime }: { anime: AnimeCard }) {
   useUiTranslation();
   const { t } = useTranslation();
   const navigate = useNavigate();
-  const anilistId = resolveCardAnilistId(anime);
-
-  // Latest aired episode (title + screencap) — cached 10min, so the 10-card
-  // rail costs at most 10 cached mapping reads on first paint.
-  const { data: latest } = useQuery({
-    queryKey: ["anizip-latest", anilistId ?? anime.id],
-    queryFn: async () => {
-      if (!anilistId) return null;
-      try {
-        const mapping = await fetchAniZipMapping(anilistId);
-        return mapping?.lastAiredEpisode ?? null;
-      } catch {
-        return null;
-      }
-    },
-    enabled: anilistId != null,
-    staleTime: 10 * 60 * 1000,
-    gcTime: 60 * 60 * 1000,
-    retry: false,
-  });
-
+  const { data: latest } = useLatestAnimeEpisode(anime);
   const poster = getHighQualityPoster(anime.poster, anime.anilistId);
   const thumb = latest?.image || poster || "/placeholder.svg";
   const epNumber = latest?.number ?? anime.episodes.sub ?? null;
@@ -69,6 +42,7 @@ function LatestEpisodeCard({ anime }: { anime: AnimeCard }) {
       <article
         onClick={() => navigate(watchHref)}
         data-mobile-poster-card
+        data-card-format="episode"
         className="group relative w-[240px] shrink-0 cursor-pointer snap-start overflow-hidden rounded-2xl border border-white/[0.07] bg-white/[0.02] transition-[color,background-color,border-color,opacity] duration-300 hover:border-primary/40 hover:bg-white/[0.04] active:scale-[0.98] md:w-[280px]"
         style={{ contentVisibility: "auto", containIntrinsicSize: "auto 220px" }}
       >
@@ -108,7 +82,7 @@ function LatestEpisodeCard({ anime }: { anime: AnimeCard }) {
           )}
         </div>
 
-        <div className="flex items-center gap-2.5 p-3">
+        <div data-episode-body className="flex items-center gap-2.5 p-3">
           <img
             src={poster}
             alt=""
@@ -190,6 +164,7 @@ export const LatestEpisodes = memo(function LatestEpisodes({ animes }: LatestEpi
       {/* Snap container for smooth, tactile scrolling */}
       <div
         ref={scrollRef}
+        data-mobile-home-rail="episodes"
         className="flex gap-3 md:gap-4 overflow-x-auto pb-4 pt-1 snap-x snap-proximity scroll-smooth scrollbar-hide [-webkit-overflow-scrolling:touch] [touch-action:pan-x_pan-y] -mx-1 px-1"
         style={{ scrollbarWidth: "none", msOverflowStyle: "none" }}
       >

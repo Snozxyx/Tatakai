@@ -50,12 +50,11 @@ import {
 import {
   formatBytes,
   formatCompact,
-  formatHealth,
   formatRelative,
   typeVisual,
 } from '@/components/extensions/store/extensionVisuals';
 import { useExtensionInstaller, useStoreExtensionDetail } from '@/hooks/api/useExtensionStore';
-import { githubRawBase, type StoreVersion } from '@/core/extensions/store-api';
+import { formatStorePlaybackCheck, githubRawBase, type StoreVersion } from '@/core/extensions/store-api';
 
 type DetailTab = 'overview' | 'versions' | 'permissions' | 'source';
 
@@ -435,8 +434,8 @@ export default function ExtensionDetailPage() {
           <StatCard icon={Eye} label={uiI18n.t('app.views_24be6128')} value={formatCompact(extension.views)} />
           <StatCard
             icon={HeartPulse}
-            label={uiI18n.t('app.health_3703cd21')}
-            value={formatHealth(extension.healthScore) ?? '—'}
+            label={uiI18n.t('extensions.playbackCheck', { defaultValue: 'Latest playback or reading check' })}
+            value={formatStorePlaybackCheck(extension.playbackCheck) ?? uiI18n.t('extensions.unverified', { defaultValue: 'Unverified' })}
           />
         </div>
 

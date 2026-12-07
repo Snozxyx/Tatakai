@@ -1,5 +1,8 @@
 import { BrandLogo } from '@/components/branding/BrandLogo';
-import { contentModePath, disableAdultMode, getAdultMode } from '@/lib/adultMode';
+import { useAppThemePresentation } from '@/hooks/ui/useAppThemePresentation';
+import { useCinemaNavigation } from '@/themes/cinema/navigationContext';
+import { contentModePath, getAdultMode } from '@/lib/adultMode';
+import { useAdultModeExit } from '@/components/content/adultModeExit';
 import { useSidebarPreferences, sidebarRailItems, sidebarOverflowItems, sidebarItemActive, sidebarItemLabel } from '@/lib/sidebarCustomization';
 import { sidebarIcon } from '@/components/layout/sidebarIcons';
 import { openSidebarLink } from '@/lib/sidebarLinks';
@@ -42,6 +45,8 @@ import { cn } from "@/lib/utils";
 
 export function Sidebar() {
   const { t } = useTranslation();
+  const morpher = useAppThemePresentation() === 'morpher';
+  const cinema = useCinemaNavigation();
   const location = useLocation();
   const navigateTo = useNavigate();
   const navigate = (path: string) => navigateTo(contentModePath(path));
@@ -49,6 +54,7 @@ export function Sidebar() {
   const adultMode = getAdultMode() === 'adult';
   const { user, profile, isBanned } = useAuth();
   const { openSettings } = useSettingsModal();
+  const leaveAdultMode = useAdultModeExit();
   const isNative = useIsNativeApp();
   const isDesktopApp = useIsDesktopApp();
   const isMobileApp = useIsMobileApp();
@@ -94,7 +100,7 @@ export function Sidebar() {
   // landscape — must keep the floating sidebar: MobileNav is `md:hidden`
   // there, so returning null would leave those devices with no navigation
   // at all (no Home/Search/Settings/Community access).
-  if (isMobileApp && isPhoneWidth) return null;
+  if (cinema || morpher || (isMobileApp && isPhoneWidth)) return null;
 
   const isActive = (path: string) => contentPath === path;
   const isMangaActive = contentPath === "/manga" || contentPath.startsWith("/manga/");
@@ -105,13 +111,13 @@ export function Sidebar() {
   return (
     <nav
       data-sidebar
-      data-sidebar-rail="desktop"
-      style={{ bottom: 0, height: 'auto', maxHeight: 'none' }}
+      data-sidebar-rail={isNative ? 'desktop' : 'floating'}
+      style={isNative ? { bottom: 0, height: 'auto', maxHeight: 'none' } : undefined}
       className={cn(
-        "fixed z-40 flex flex-col min-w-0 overflow-x-hidden transition-[color,background-color,opacity,transform] duration-500 ease-out",
-        preferences && !isDesktopApp && "max-h-[calc(100dvh-3rem)] h-[calc(100dvh-3rem)]",
-        "hidden md:flex left-0 bottom-0 w-20 bg-background/80 border-r border-border/40 pt-6 pb-6 items-center",
-        isDesktopApp ? "top-8" : "top-0"
+        "fixed z-40 hidden md:flex flex-col min-w-0 items-center overflow-x-hidden transition-[color,background-color,opacity,transform] duration-500 ease-out",
+        isNative
+          ? cn("left-0 bottom-0 w-20 bg-background/80 border-r border-border/40 py-6", isDesktopApp ? "top-8" : "top-0")
+          : "left-6 top-1/2 -translate-y-1/2 w-[72px] rounded-[2rem] border border-border/40 bg-background/60 py-5 backdrop-blur-xl"
       )}
     >
       {/* 1. Logo Section with Hover Glow — pinned to the top on desktop */}
@@ -200,7 +206,7 @@ export function Sidebar() {
             })}
             {adultMode && <>
               <DropdownMenuSeparator />
-              <DropdownMenuItem onClick={disableAdultMode} className="gap-3 rounded-lg px-3 py-2.5"><LogOut className="h-4 w-4" />Turn off Adult Mode</DropdownMenuItem>
+              <DropdownMenuItem onClick={() => leaveAdultMode()} className="gap-3 rounded-lg px-3 py-2.5"><LogOut className="h-4 w-4" />Turn off Adult Mode</DropdownMenuItem>
             </>}
             {isDesktopApp && <>
               <DropdownMenuSeparator />

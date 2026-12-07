@@ -1,14 +1,17 @@
 import { mergeReadlistAliases } from '@/lib/reader/readlistDisplay';
 import { useEffect } from 'react';
-import { queueReadingProgress, acknowledgeReadingProgress, flushReadingProgress, writeReadingProgress } from '@/lib/reader/progressOutbox';
+import { queueReadingProgress, acknowledgeReadingProgress, clearReadingProgress, clearedReadingProgress, flushReadingProgress, writeReadingProgress } from '@/lib/reader/progressOutbox';
 import uiI18n from '@/lib/uiI18n';
 import { useUiTranslation } from '@/hooks/ui/useUiTranslation';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
 import { toast } from 'sonner';
 import { updateMalMangaStatus } from '@/lib/mal';
+import { isIncognitoEnabled } from '@/lib/incognito';
 import { mapTatakaiMangaStatusToAniList, updateAniListMangaStatus } from '@/lib/externalIntegrations';
+import { mangaChaptersQuery } from '@/hooks/api/useMangaData';
+import { hasFinishedChapter, nextMangaChapter } from '@/lib/reader/mangaResume';
 
 export type MangaReadlistStatus = 'plan_to_read' | 'reading' | 'completed' | 'on_hold' | 'dropped';
 
@@ -61,6 +64,7 @@ export interface UpsertMangaReadlistInput {
   lastScanlator?: string | null;
   lastPageId?: string | null;
   silentToast?: boolean;
+  insertOnly?: boolean;
 }
 
 const LOCAL_MANGA_READLIST_KEY = 'tatakai:manga-readlist:v1';
@@ -175,14 +179,14 @@ const getLocalMangaReadlist = (): MangaReadlistItem[] => {
         format: normalizeFormat(row?.format),
         status: normalizeStatus(row?.status),
         last_chapter_key: normalizeString(row?.last_chapter_key),
-        last_chapter_number: Number.isFinite(Number(row?.last_chapter_number))
+        last_chapter_number: row?.last_chapter_number != null && Number.isFinite(Number(row.last_chapter_number))
           ? Number(row.last_chapter_number)
           : null,
         last_chapter_title: normalizeString(row?.last_chapter_title),
         last_provider: normalizeString(row?.last_provider),
         last_language: normalizeString(row?.last_language),
         last_page_index: clampPageIndex(row?.last_page_index),
-        total_pages: Number.isFinite(Number(row?.total_pages)) ? Number(row.total_pages) : null,
+        total_pages: row?.total_pages != null && Number.isFinite(Number(row.total_pages)) ? Number(row.total_pages) : null,
         last_extension_id: normalizeString(row?.last_extension_id),
         last_scanlator: normalizeString(row?.last_scanlator),
         last_page_id: normalizeString(row?.last_page_id),
@@ -300,9 +304,12 @@ export function useMangaReadlist(statuses: MangaReadlistStatus[] = EXPLICIT_READ
 export function useMangaContinueReading(limit: number = 6) {
   useUiTranslation();
   const { user } = useAuth();
+  const queryClient = useQueryClient();
+  const historyLimit = Math.max(limit, 30);
 
-  return useQuery({
+  const history = useQuery({
     queryKey: ['manga-continue-reading', user?.id || 'guest', limit],
+    networkMode: 'always',
     queryFn: async () => {
       // Merge the local mirror (written on every page turn, survives offline)
       // with Supabase rows newest-wins per manga — same shape as Continue
@@ -320,7 +327,7 @@ export function useMangaContinueReading(limit: number = 6) {
       if (!user) {
         return Array.from(byManga.values())
           .sort((a, b) => new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime())
-          .slice(0, limit);
+          .slice(0, historyLimit);
       }
 
       try {
@@ -331,7 +338,7 @@ export function useMangaContinueReading(limit: number = 6) {
           .or('format.is.null,format.neq.novel')
           .not('last_chapter_key', 'is', null)
           .order('updated_at', { ascending: false })
-          .limit(Math.max(limit, 30));
+          .limit(historyLimit);
 
         if (error) throw error;
         for (const row of (data || []) as MangaReadlistItem[]) {
@@ -348,7 +355,53 @@ export function useMangaContinueReading(limit: number = 6) {
 
       return Array.from(byManga.values())
         .sort((a, b) => new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime())
-        .slice(0, limit);
+        .slice(0, historyLimit);
+    },
+  });
+
+  const rows = history.data ?? [];
+  let ready = 0;
+  const end = rows.findIndex(row => !hasFinishedChapter(row) && ++ready === limit);
+  const candidates = end < 0 ? rows : rows.slice(0, end + 1);
+  const completed = candidates.filter(hasFinishedChapter);
+  const catalogs = useQueries({ queries: completed.map(row => mangaChaptersQuery(queryClient, row.manga_id)) });
+  const nextByManga = new Map(completed.map((row, index) => [
+    row.manga_id, nextMangaChapter(row, catalogs[index].data?.mappedChapters ?? []),
+  ]));
+  const data = candidates.flatMap(item => {
+    const next = nextByManga.get(item.manga_id) ?? null;
+    return next || !hasFinishedChapter(item) ? [{ item, next }] : [];
+  }).slice(0, limit);
+
+  return { data, isLoading: history.isLoading || (data.length === 0 && catalogs.some(query => query.isLoading)) };
+}
+
+export function useRemoveReadingHistory(kind: 'manga' | 'novel') {
+  const { user } = useAuth();
+  const queryClient = useQueryClient();
+  const userId = user?.id;
+
+  return useMutation({
+    networkMode: 'always',
+    mutationFn: async (titleId: string) => {
+      const mirror = kind === 'manga' ? getLocalMangaReadlist().find(row => row.manga_id === titleId && row.format !== 'novel') : undefined;
+      if (userId) await clearReadingProgress(userId, titleId, kind);
+      if (mirror) {
+        saveLocalMangaReadlist(getLocalMangaReadlist().map(row => (
+          row.manga_id === titleId && row.format !== 'novel' && row.updated_at === mirror.updated_at
+            ? { ...row, ...clearedReadingProgress }
+            : row
+        )));
+      }
+    },
+    onSettled: async (_data, _error, titleId) => {
+      const listOwner = kind === 'manga' ? userId || 'guest' : userId;
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: [kind === 'novel' ? 'novel-readlist' : 'manga-readlist', listOwner] }),
+        queryClient.invalidateQueries({ queryKey: [kind === 'novel' ? 'novel-readlist-item' : 'manga-readlist-item', listOwner, titleId] }),
+        queryClient.invalidateQueries({ queryKey: ['manga-continue-reading', userId || 'guest'] }),
+        queryClient.invalidateQueries({ queryKey: ['reading-track-totals', userId || 'guest'] }),
+      ]);
     },
   });
 }
@@ -443,22 +496,23 @@ export function useUpsertMangaReadlist() {
       for (const [column, field] of Object.entries(optionalFields)) if (input[field] === undefined) delete payload[column];
       if (!malId) delete payload.mal_id;
       if (!anilistId) delete payload.anilist_id;
-      const { data, error } = await supabase
+      const write = supabase
         .from('manga_readlist')
-        .upsert(payload, { onConflict: 'user_id,manga_id' })
-        .select()
-        .single();
+        .upsert(payload, { onConflict: 'user_id,manga_id', ignoreDuplicates: input.insertOnly })
+        .select();
+      const { data, error } = await (input.insertOnly ? write.maybeSingle() : write.single());
 
       if (error) {
-        if (isMissingTableError(error)) {
+        if (!input.insertOnly && isMissingTableError(error)) {
           return upsertLocalMangaReadlist({ ...input, mangaId, mangaTitle });
         }
         throw error;
       }
 
-      return data as MangaReadlistItem;
+      return data as MangaReadlistItem | null;
     },
     onSuccess: (data, variables) => {
+      if (!data) return;
       queryClient.invalidateQueries({ predicate: q => /reading-track|reading-history|profile|stats/.test(String(q.queryKey[0])) });
       queryClient.invalidateQueries({ queryKey: ['manga-readlist'] });
       queryClient.invalidateQueries({ queryKey: ['manga-readlist-item'] });
@@ -513,8 +567,8 @@ export function useUpsertMangaReadlist() {
         toast.success(action);
       }
     },
-    onError: (error: any) => {
-      toast.error(uiI18n.t('app.failed_to_update_readlist_i18n_value_0_940376bc', { value0: error?.message || 'Unknown error' }));
+    onError: (error: any, input) => {
+      if (!input.insertOnly) toast.error(uiI18n.t('app.failed_to_update_readlist_i18n_value_0_940376bc', { value0: error?.message || 'Unknown error' }));
     },
   });
 }
@@ -572,6 +626,7 @@ export function useSaveMangaReadingProgress() {
   }, [user?.id, queryClient]);
   return useMutation({
     mutationFn: async (input: Omit<UpsertMangaReadlistInput, 'status' | 'silentToast'>) => {
+      if (isIncognitoEnabled()) return null;
       const mangaId = String(input.mangaId || '').trim();
       const mangaTitle = String(input.mangaTitle || '').trim();
 
@@ -643,8 +698,9 @@ export function useSaveMangaReadingProgress() {
 
       // Local mirror first: survives kill/offline and feeds Continue Reading
       // on this device even when the Supabase write is still in flight.
+      let localEntry: MangaReadlistItem | undefined;
       try {
-        upsertLocalMangaReadlist({
+        localEntry = upsertLocalMangaReadlist({
           ...input,
           mangaId,
           mangaTitle,
@@ -666,7 +722,7 @@ export function useSaveMangaReadingProgress() {
         // Offline / transient failure: keep the local row so the position is
         // not lost; it reconciles on the next foreground refresh / sign-in.
         // Missing-table (fresh backend) uses the same path.
-        return upsertLocalMangaReadlist({
+        return localEntry ?? upsertLocalMangaReadlist({
           ...input,
           mangaId,
           mangaTitle,

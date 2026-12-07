@@ -1,5 +1,5 @@
 import { useCallback, useEffect } from "react";
-import { useQuery, useInfiniteQuery, useQueryClient, type InfiniteData } from "@tanstack/react-query";
+import { queryOptions, useQuery, useInfiniteQuery, useQueryClient, type InfiniteData, type QueryClient } from "@tanstack/react-query";
 import { usePreferredReadingTitleLanguage } from '@/hooks/ui/useTitleLanguage';
 import { withReadingTitle } from '@/lib/titleLanguage';
 import { EXTENSION_INSTALLED_EVENT } from '@/core/extensions/ecosystems';
@@ -130,26 +130,9 @@ export function useMangaDetail(id: string | undefined) {
   });
 }
 
-export function useMangaChapters(id: string | undefined, providers?: string, language?: string) {
-  const client = useQueryClient();
+export function mangaChaptersQuery(client: QueryClient, id: string | undefined, providers?: string, language?: string) {
   const cacheKey = id ? mangaChaptersCacheKey(id, providers, language) : "";
-  useEffect(() => {
-    if (!id) return;
-    const changed = () => { void clearMangaChaptersCache(id).then(() => client.invalidateQueries({ queryKey: ['manga-chapters', id] })); };
-    window.addEventListener(EXTENSION_INSTALLED_EVENT, changed);
-    return () => window.removeEventListener(EXTENSION_INSTALLED_EVENT, changed);
-  }, [id, client]);
-
-  // Warm the in-memory cache tier from Dexie on mount so revisits after an app
-  // restart can seed instantly too. Correctness is already handled inside
-  // getMangaChapters (which hydrates + unions); this just primes the Map so a
-  // later render's synchronous placeholderData has something to show.
-  useEffect(() => {
-    if (!cacheKey) return;
-    void hydrateCachedItems<MappedMangaChapter>(cacheKey);
-  }, [cacheKey]);
-
-  return useQuery({
+  return queryOptions({
     queryKey: ["manga-chapters", id, providers, language],
     refetchInterval: query => query.state.data?.sourcesPending ? 1000 : false,
     queryFn: () => {
@@ -157,10 +140,7 @@ export function useMangaChapters(id: string | undefined, providers?: string, lan
       return getMangaChapters(id!, providers, language, metadata);
     },
     enabled: !!id,
-    staleTime: FORCE_FRESH_MANGA_READS ? 0 : STALE_TIME.chapters,
-    refetchOnMount: FORCE_FRESH_MANGA_READS ? "always" : true,
-    refetchOnWindowFocus: FORCE_FRESH_MANGA_READS,
-    refetchOnReconnect: FORCE_FRESH_MANGA_READS,
+    staleTime: STALE_TIME.chapters,
     // Instant display on revisit: seed from the persistent cache while the
     // background refetch unions in any updates. FORCE_FRESH still refetches —
     // this only removes the blank/loader frame; nothing is dropped.
@@ -183,6 +163,29 @@ export function useMangaChapters(id: string | undefined, providers?: string, lan
         ...(providersAvailable.length ? ({ providersAvailable } as any) : {}),
       } as MangaChapterResponse;
     },
+  });
+}
+
+export function useMangaChapters(id: string | undefined, providers?: string, language?: string) {
+  const client = useQueryClient();
+  const cacheKey = id ? mangaChaptersCacheKey(id, providers, language) : "";
+  useEffect(() => {
+    if (!id) return;
+    const changed = () => { void clearMangaChaptersCache(id).then(() => client.invalidateQueries({ queryKey: ['manga-chapters', id] })); };
+    window.addEventListener(EXTENSION_INSTALLED_EVENT, changed);
+    return () => window.removeEventListener(EXTENSION_INSTALLED_EVENT, changed);
+  }, [id, client]);
+
+  useEffect(() => {
+    if (cacheKey) void hydrateCachedItems<MappedMangaChapter>(cacheKey);
+  }, [cacheKey]);
+
+  return useQuery({
+    ...mangaChaptersQuery(client, id, providers, language),
+    staleTime: FORCE_FRESH_MANGA_READS ? 0 : STALE_TIME.chapters,
+    refetchOnMount: FORCE_FRESH_MANGA_READS ? "always" : true,
+    refetchOnWindowFocus: FORCE_FRESH_MANGA_READS,
+    refetchOnReconnect: FORCE_FRESH_MANGA_READS,
   });
 }
 

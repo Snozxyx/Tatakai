@@ -1,0 +1,33 @@
+{
+  "source": "Studio Ghibli official scene image library",
+  "terms": "https://www.ghibli.jp/info/013344/",
+  "note": "Official stills provided for use within the bounds of common sense. Verify permission for commercial redistribution before publication.",
+  "images": {
+    "valley": "https://www.ghibli.jp/gallery/howl030.jpg",
+    "forest": "https://www.ghibli.jp/gallery/mononoke010.jpg",
+    "coast": "https://www.ghibli.jp/gallery/kokurikozaka050.jpg",
+    "sky": "https://www.ghibli.jp/gallery/howl050.jpg",
+    "room": "https://www.ghibli.jp/gallery/kokurikozaka040.jpg",
+    "night": "https://www.ghibli.jp/gallery/ged020.jpg",
+    "howl": "https://www.ghibli.jp/gallery/howl048.jpg",
+    "chihiro": "https://www.ghibli.jp/gallery/chihiro042.jpg",
+    "ponyo": "https://www.ghibli.jp/gallery/ponyo015.jpg",
+    "train": "https://www.ghibli.jp/gallery/kokurikozaka001.jpg",
+    "coast-character": "https://www.ghibli.jp/gallery/chihiro010.jpg",
+    "manga": "https://www.ghibli.jp/gallery/kokurikozaka010.jpg",
+    "novels": "https://www.ghibli.jp/gallery/mimi025.jpg"
+  },
+  "video": {
+    "source": "User-supplied Visuals-Your-SnapYT.App.mp4",
+    "excerpt": "148\u2013164 seconds; muted H.264 scroll-scrub encode; poster at 150 seconds",
+    "rights": "Source supplied by the user; no additional redistribution license is asserted."
+  },
+  "reading_covers": {
+    "manga-1": "https://s4.anilist.co/file/anilistcdn/media/manga/cover/large/bx118586-CXKgWikBFQgS.jpg",
+    "manga-2": "https://s4.anilist.co/file/anilistcdn/media/manga/cover/large/bx98263-kIeaTXrAbGkj.jpg",
+    "manga-3": "https://s4.anilist.co/file/anilistcdn/media/manga/cover/large/bx30104-sUVzNlTWZ5cu.jpg",
+    "novel-1": "https://s4.anilist.co/file/anilistcdn/media/manga/cover/large/bx39115-2uLgBuM30i1b.jpg",
+    "novel-2": "https://s4.anilist.co/file/anilistcdn/media/manga/cover/large/bx97298-2KETOAaDaTw7.jpg",
+    "novel-3": "https://s4.anilist.co/file/anilistcdn/media/manga/cover/large/nx99026-5Eg650WAd9Rj.jpg"
+  }
+}

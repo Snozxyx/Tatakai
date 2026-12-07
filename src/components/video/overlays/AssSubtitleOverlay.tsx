@@ -4,7 +4,7 @@ import type { AssRendererHandle } from '@/core/player/ass-renderer';
 
 export function AssSubtitleOverlay({ videoRef, subtitle, offset = 0, mediaKey }: {
   videoRef: React.RefObject<HTMLVideoElement | null>;
-  subtitle: { content: string; fonts: string[]; key: string } | null;
+  subtitle: { content: string; fonts: string[]; key: string; fallback?: string } | null;
   offset?: number; mediaKey?: string;
 }) {
   const host = useRef<HTMLDivElement>(null);
@@ -16,7 +16,7 @@ export function AssSubtitleOverlay({ videoRef, subtitle, offset = 0, mediaKey }:
     const controller = new AbortController();
     let active: AssRendererHandle | undefined;
     void import('@/core/player/ass-renderer').then(module => module.createAssRenderer({ host: host.current!,
-      video: videoRef.current!, content: subtitle.content, fonts: subtitle.fonts, offset: offsetRef.current,
+      video: videoRef.current!, content: subtitle.content, fonts: subtitle.fonts, fallbackFont: subtitle.fallback, offset: offsetRef.current,
       assetBase: new URL(import.meta.env.BASE_URL + 'assets/libass/', location.href).href, signal: controller.signal,
     })).then(value => { active = value; if (controller.signal.aborted) value.destroy(); else { renderer.current = value; value.setOffset(offsetRef.current); } })
       .catch(error => { if (!controller.signal.aborted) toast.error('ASS subtitles could not render. ' + String(error), { id:'ass-render-error' }); });

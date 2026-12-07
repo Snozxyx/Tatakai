@@ -97,20 +97,22 @@ export function TierListCard({ tierList, showAuthor = true, onShare }: TierListC
         </div>
       </Link>
 
-      <div className="flex flex-col flex-1 p-5">
-        <Link to={`/tierlist/${tierList.share_code}`}>
-          <h3 className="font-display text-lg font-bold tracking-tight line-clamp-1 group-hover:text-primary transition-colors">
-            {tierList.name}
-          </h3>
-        </Link>
-        {tierList.description && (
-          <p className="text-sm text-muted-foreground line-clamp-2 mt-1 leading-relaxed">{tierList.description}</p>
-        )}
+      <div className="flex flex-1 flex-col gap-4 p-5">
+        <div>
+          <Link to={`/tierlist/${tierList.share_code}`}>
+            <h3 className="font-display text-lg font-bold tracking-tight line-clamp-1 group-hover:text-primary transition-colors">
+              {tierList.name}
+            </h3>
+          </Link>
+          <div className="mt-1 h-[3.25em] text-sm leading-relaxed text-muted-foreground">
+            {tierList.description && <p className="line-clamp-2 break-words">{tierList.description}</p>}
+          </div>
+        </div>
 
-        <div className="flex items-center justify-between gap-2 mt-4">
+        <div className="flex min-h-8 items-start justify-between gap-2">
           {showAuthor && tierList.profiles ? (
-            <div className="flex items-center gap-2 min-w-0">
-              <Link to={`/@${tierList.profiles.username}`} className="flex items-center gap-2 group/author min-w-0">
+            <div className="flex min-w-0 items-start gap-2">
+              <Link to={`/@${tierList.profiles.username}`} className="group/author flex min-h-8 min-w-0 items-center gap-2">
                 <Avatar className="w-6 h-6 ring-1 ring-border/50">
                   <AvatarImage src={tierList.profiles.avatar_url || undefined} />
                   <AvatarFallback>
@@ -121,20 +123,20 @@ export function TierListCard({ tierList, showAuthor = true, onShare }: TierListC
                   {tierList.profiles.username || tierList.profiles.display_name || t('tierlist.anonymous')}
                 </span>
               </Link>
-              <UserBadges badges={authorBadges} size={14} max={3} />
+              <UserBadges badges={authorBadges} size={14} max={3} className="min-h-8" />
             </div>
           ) : (
-            <span className="text-xs text-muted-foreground">
+            <span className="flex min-h-8 items-center text-xs text-muted-foreground">
               {formatDistanceToNow(new Date(tierList.created_at), { addSuffix: true })}
             </span>
           )}
-          <span className="flex items-center gap-1 text-xs text-muted-foreground shrink-0">
+          <span className="flex min-h-8 shrink-0 items-center gap-1 text-xs text-muted-foreground">
             <Eye className="w-3.5 h-3.5" />
             {tierList.views_count || 0}
           </span>
         </div>
 
-        <div className="flex items-center gap-1 mt-4 pt-4 border-t border-border/40">
+        <div className="mt-auto flex items-center gap-1 border-t border-border/40 pt-4">
           <Button
             variant="ghost"
             size="sm"

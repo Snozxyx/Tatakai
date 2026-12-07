@@ -275,7 +275,7 @@ export default function MidnightLofiProfile({ data, configuration, onBack }: The
             {/* Badges */}
             {data.badges.length > 0 && (
               <div className="ml-identity-badges">
-                <ProfileBadges badges={data.badges} size={26} grid={false} interactive={true} className="contents" />
+                <ProfileBadges badges={data.badges} userId={data.owner.user_id} size={26} grid={false} interactive={true} className="contents" />
               </div>
             )}
 

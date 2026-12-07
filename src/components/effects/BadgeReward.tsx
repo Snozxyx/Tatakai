@@ -15,6 +15,7 @@ import {
 } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { useMotionPreference } from '@/hooks/ui/useMotionPreference';
+import { syncFeaturedBadge } from '@/hooks/community/useFeaturedBadge';
 
 type Reward = { id: string; badge_key: string };
 /** All future server-granted badges enter the same persistent, one-time reward queue. */
@@ -39,6 +40,7 @@ export function BadgeReward() {
         refreshProfile(),
         client.invalidateQueries({ queryKey: ['user_badges'] }),
         client.invalidateQueries({ queryKey: ['user_badges_batch'] }),
+        client.invalidateQueries({ queryKey: ['featured_badge'] }),
         client.invalidateQueries({ queryKey: ['badge-rewards'] }),
         client.invalidateQueries({ queryKey: ['feed'] }),
       ]);
@@ -104,7 +106,7 @@ export function BadgeReward() {
       if (error) throw error;
       if (equip) {
         setEquipped(reward.id);
-        await refreshProfile();
+        await Promise.all([refreshProfile(), syncFeaturedBadge(client, user!.id, reward.badge_key)]);
       } else await client.invalidateQueries({ queryKey: ['badge-rewards'] });
       void client.invalidateQueries({ queryKey: ['user_badges'] });
     },

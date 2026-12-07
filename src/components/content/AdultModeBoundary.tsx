@@ -4,7 +4,7 @@ import { X } from 'lucide-react';
 import '@/pages/adult/adult-surfaces.css';
 import {
   useCallback,
-  useEffect,
+  useLayoutEffect,
   useRef,
   useSyncExternalStore,
   type ReactNode,
@@ -28,12 +28,16 @@ import {
   confirmAdultMode,
   disableAdultMode,
   contentModePath,
+  sfwExitPath,
   installContentModeFetch,
 } from "@/lib/adultMode";
 import warningImage from "@/assets/adult-warning.png";
+import { AdultModeExitContext } from './adultModeExit';
+import { useTranslation } from 'react-i18next';
 installContentModeFetch();
 export function AdultModeBoundary({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient();
+  const { t } = useTranslation();
   const subscribe = useCallback(
     (notify: () => void) => {
       let last = getAdultModeRevision();
@@ -66,27 +70,37 @@ export function AdultModeBoundary({ children }: { children: ReactNode }) {
   const mode = getAdultMode();
   const confirmationMotion = useModalTransition(pending);
   const previousMode = useRef(mode);
+  const exitTarget = useRef<string | null>(null);
   const location = useLocation();
   const navigate = useNavigate();
-  const destination = contentModePath(location.pathname, mode);
-  const adultPath = location.pathname.startsWith("/adult/");
-  const needsGate = adultPath && mode !== "adult";
-  useEffect(() => {
-    const leavingAdultMode = previousMode.current === "adult" && mode === "sfw";
+  const currentUrl = location.pathname + location.search + location.hash;
+  const destination = mode === "adult"
+    ? contentModePath(currentUrl, "adult")
+    : exitTarget.current ?? (previousMode.current === "adult" ? sfwExitPath(currentUrl) : currentUrl);
+  const changingRoute = destination !== currentUrl;
+  const needsGate = /^\/adult(?:\/|$)/.test(location.pathname) && mode !== "adult";
+
+  useLayoutEffect(() => {
     previousMode.current = mode;
-    if ((mode === "adult" || leavingAdultMode) && destination !== location.pathname)
-      navigate(destination + location.search, { replace: true });
-  }, [mode, destination, location.pathname, location.search, navigate]);
-  const leave = () => {
-    let path = contentModePath(location.pathname, "sfw");
-    if (/^\/(anime|watch)\//.test(path)) path = "/browse";
-    else if (/^\/(manga|novel)\/.+/.test(path))
-      path = path.startsWith("/novel") ? "/novel" : "/manga";
-    disableAdultMode();
-    navigate(path + location.search, { replace: true });
-  };
+    if (!changingRoute) {
+      exitTarget.current = null;
+      return;
+    }
+    if (mode === "sfw") exitTarget.current = destination;
+    navigate(destination, { replace: true });
+  }, [mode, changingRoute, destination, navigate]);
+
+  const leave = useCallback((stayOnTitle = false) => {
+    const target = sfwExitPath(currentUrl, stayOnTitle);
+    if (getAdultMode() === "adult") {
+      exitTarget.current = target;
+      disableAdultMode();
+    } else {
+      navigate(target, { replace: true });
+    }
+  }, [currentUrl, navigate]);
   return (
-    <>
+    <AdultModeExitContext.Provider value={leave}>
       <Dialog
         open={confirmationMotion.visible}
         onOpenChange={(open) => {
@@ -117,24 +131,26 @@ export function AdultModeBoundary({ children }: { children: ReactNode }) {
           </div>
         </DialogContent>
       </Dialog>
-      {needsGate ? (
+      {changingRoute ? (
+        <p role="status" className="flex min-h-[40vh] items-center justify-center text-muted-foreground">{t('common.loading')}</p>
+      ) : needsGate ? (
         <main className="flex min-h-screen flex-col items-center justify-center gap-5 p-8 text-center">
           <h1 className="text-2xl font-semibold">Adult Mode is off</h1>
           <p className="text-muted-foreground">
             Confirm your age to open this separate catalog.
           </p>
           <div className="flex gap-3">
-            <Button variant="outline" onClick={leave}>
+            <Button variant="outline" onClick={() => leave()}>
               Return to SFW
             </Button>
             <Button onClick={requestAdultMode}>Enable Adult Mode</Button>
           </div>
         </main>
-      ) : mode === "adult" && destination !== location.pathname ? null : (
+      ) : (
         <div key={mode + ":" + revision}>
           <AdultTitleBoundary>{children}</AdultTitleBoundary>
         </div>
       )}
-    </>
+    </AdultModeExitContext.Provider>
   );
 }

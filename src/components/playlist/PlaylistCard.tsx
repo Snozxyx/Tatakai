@@ -1,8 +1,9 @@
 import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { Playlist, usePlaylistItems } from '@/hooks/user/usePlaylist';
+import { usePlaylistLikeState, useTogglePlaylistLike } from '@/hooks/user/usePlaylistSocial';
 import { getProxiedImageUrl } from '@/lib/api';
-import { Music2, Globe, Lock, MoreVertical, Trash2, Edit2, Play, Heart, User } from 'lucide-react';
+import { Music2, Globe, Lock, MoreVertical, Trash2, Edit2, Play, Eye, Heart, User } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { useUserBadges } from '@/hooks/community/useUserBadges';
@@ -39,7 +40,7 @@ export function PlaylistCard({
   showActions = true,
   author,
 }: PlaylistCardProps) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   // Fall back to deriving covers from the playlist's items when none are supplied.
   const needsFetch = !coverImages || coverImages.length === 0;
   const { data: fetchedItems = [] } = usePlaylistItems(needsFetch ? playlist.id : undefined);
@@ -49,6 +50,11 @@ export function PlaylistCard({
     .filter(Boolean) as string[];
   const displayImages = (needsFetch ? derived : coverImages).slice(0, 4);
   const { data: authorBadges } = useUserBadges(playlist.user_id);
+  const { data: liked = false, isLoading: loadingLike } = usePlaylistLikeState(playlist.id);
+  const toggleLike = useTogglePlaylistLike();
+  const views = playlist.views_count ?? 0;
+  const viewLabel = t('playlist.viewCount', { count: views });
+  const numberFormat = new Intl.NumberFormat(i18n.resolvedLanguage);
 
   return (
     <div className="group relative flex flex-col rounded-[1.5rem] border border-border/40 bg-card/20 backdrop-blur-xl overflow-hidden shadow-lg   transition-all duration-300">
@@ -111,16 +117,26 @@ export function PlaylistCard({
           </h3>
         </Link>
 
-        <div className="flex items-center justify-between gap-2 mt-2">
+        <div className="mt-2 flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
           <span className="text-sm text-muted-foreground">
             {t('playlist.itemCount', { count: playlist.items_count })}
           </span>
-          {typeof playlist.likes_count === 'number' && (
-            <span className="flex items-center gap-1 text-xs text-muted-foreground shrink-0">
-              <Heart className="w-3.5 h-3.5" />
-              {playlist.likes_count}
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="inline-flex items-center gap-1 text-xs text-muted-foreground" title={viewLabel}>
+              <Eye className="size-3.5" aria-hidden="true" />
+              <span aria-hidden="true">{numberFormat.format(views)}</span>
+              <span className="sr-only">{viewLabel}</span>
             </span>
-          )}
+            <Button type="button" size="sm" variant="ghost"
+              className={cn('h-8 gap-1 rounded-full px-2 text-xs', liked ? 'text-rose-500 hover:text-rose-500' : 'text-muted-foreground')}
+              aria-label={t(liked ? 'playlist.unlikeAction' : 'playlist.likeAction', { name: playlist.name })}
+              aria-pressed={liked}
+              disabled={loadingLike || toggleLike.isPending}
+              onClick={() => toggleLike.mutate({ playlistId: playlist.id, liked })}>
+              <Heart className={cn('size-3.5', liked && 'fill-current')} aria-hidden="true" />
+              {numberFormat.format(playlist.likes_count ?? 0)}
+            </Button>
+          </div>
         </div>
 
         {author && (

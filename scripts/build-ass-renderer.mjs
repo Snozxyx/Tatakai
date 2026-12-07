@@ -1,5 +1,5 @@
 import { build } from 'esbuild';
-import { copyFile, mkdir, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, writeFile, stat } from 'node:fs/promises';
 import { closeSync, openSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
@@ -41,8 +41,18 @@ async function buildAssRendererLocked(cache) {
     path.join(root, 'node_modules/jassub/LICENSE'), path.join(root, 'node_modules/jassub-legacy/dist'),
     path.join(root, 'node_modules/esbuild/package.json'),
   ]);
+  const cjk = [['Japanese', 'jp'], ['Korean', 'kr'], ['SimplifiedChinese', 'sc'], ['TraditionalChinese', 'tc']];
+  const fonts = cjk.map(([, code]) => 'NotoSansCJK' + code + '-Regular.otf');
   if (isBuildCurrent(stamp, fingerprint)) return;
   await mkdir(output, { recursive: true });
+  const noto = 'https://raw.githubusercontent.com/notofonts/noto-cjk/Sans2.004/';
+  await Promise.all([...cjk.map(([region], index) => [fonts[index], 'Sans/OTF/' + region + '/' + fonts[index]]), ['OFL-Noto-CJK.txt', 'LICENSE']].map(async ([name, source]) => {
+    const file = path.join(output, name);
+    if (await stat(file).then(stat => stat.isFile() && stat.size > 500).catch(() => false)) return;
+    const response = await fetch(noto + source, { signal: AbortSignal.timeout(90000) });
+    if (!response.ok) throw new Error('Could not stage subtitle font ' + name + ' (' + response.status + ')');
+    await writeFile(file, Buffer.from(await response.arrayBuffer()));
+  }));
   await build({ entryPoints: [path.join(root, 'node_modules/jassub/dist/worker/worker.js')],
     bundle: true, format: 'esm', platform: 'browser', target: 'es2020', minify: true,
     outfile: path.join(output, 'worker.js') });
@@ -57,7 +67,7 @@ async function buildAssRendererLocked(cache) {
   await build({ entryPoints: [path.join(root, 'src/core/player/ass-native.ts')], bundle: true, format: 'iife',
     platform: 'browser', target: 'es2018', minify: true, outfile: path.join(output, 'native.js') });
   await writeFile(path.join(output, 'native.html'), '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>html,body,#ass{margin:0;width:100%;height:100%;overflow:hidden;background:transparent}#ass{position:relative}</style><div id="ass"></div><script src="native.js"></script>');
-  saveBuildStamp(stamp, fingerprint, ['worker.js', 'native.js', 'native.html', 'jassub-worker.wasm', 'jassub-worker-modern.wasm', 'jassub-worker.js', 'jassub-worker-modern.js', 'legacy-worker.js', 'legacy-worker.wasm', 'legacy-worker-modern.wasm', 'legacy-worker.wasm.js', 'default.woff2', 'LICENSE', 'COPYRIGHT'].map(file => path.join(output, file)));
+  saveBuildStamp(stamp, fingerprint, ['worker.js', 'native.js', 'native.html', 'jassub-worker.wasm', 'jassub-worker-modern.wasm', 'jassub-worker.js', 'jassub-worker-modern.js', 'legacy-worker.js', 'legacy-worker.wasm', 'legacy-worker-modern.wasm', 'legacy-worker.wasm.js', 'default.woff2', 'LICENSE', 'COPYRIGHT', ...fonts, 'OFL-Noto-CJK.txt'].map(file => path.join(output, file)));
 }
 export function assRendererAssetsPlugin() { return { name: 'tatakai-ass-assets', async buildStart() { await buildAssRenderer(); } }; }
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) await buildAssRenderer();

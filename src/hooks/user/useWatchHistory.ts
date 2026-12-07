@@ -1,46 +1,16 @@
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useQueries, useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
 import { updateMalAnimeStatus } from '@/lib/mal';
+import { isIncognitoEnabled } from '@/lib/incognito';
 import { updateAniListAnimeStatus, mapTatakaiStatusToAniList } from '@/lib/externalIntegrations';
 import { db } from '@/core/db';
-import { getLocalContinueWatching } from '@/lib/localStorage';
+import { getLocalContinueWatching, removeSeriesFromLocalContinueWatching } from '@/lib/localStorage';
 import { fetchWatchHistory } from '@/lib/watchHistoryQuery';
+import { episodesQuery } from '@/hooks/api/useAnimeData';
+import { hasFinishedEpisode, isNewerOrBetter, latestWatchedSeries, watchResumeItem, type WatchHistoryItem } from '@/lib/continueWatching';
 
-interface WatchHistoryItem {
-  id: string;
-  user_id: string;
-  anime_id: string;
-  anime_name: string;
-  anime_poster: string | null;
-  episode_id: string;
-  episode_number: number;
-  progress_seconds: number;
-  duration_seconds: number | null;
-  completed: boolean;
-  watched_at: string;
-  mal_id?: number | null;
-  anilist_id?: number | null;
-}
-
-const NEWEST_WINS_TOLERANCE_MS = 1000;
-
-/**
- * Newest-wins with a tolerance window. Two writes that land within a second of
- * each other (the mobile save on pause, then the desktop's stale zero-progress
- * row) compare as a tie on `watched_at` rounding, and the row order alone would
- * decide. Break that tie toward the row with the higher progress — a real
- * position is never worse than the zero the episode write raced past.
- */
-export function isNewerOrBetter(
-  incoming: Pick<WatchHistoryItem, 'progress_seconds' | 'watched_at'>,
-  existing: Pick<WatchHistoryItem, 'progress_seconds' | 'watched_at'>,
-): boolean {
-  const delta = new Date(incoming.watched_at).getTime() - new Date(existing.watched_at).getTime();
-  if (delta > NEWEST_WINS_TOLERANCE_MS) return true;
-  if (delta < -NEWEST_WINS_TOLERANCE_MS) return false;
-  return (incoming.progress_seconds || 0) > (existing.progress_seconds || 0);
-}
+const CONTINUE_WATCHING_LIMIT = 4;
 
 export function useWatchHistory(limit?: number) {
   const { user } = useAuth();
@@ -52,27 +22,35 @@ export function useWatchHistory(limit?: number) {
   });
 }
 
-export function useContinueWatching() {
+export function useContinueWatching(guest = false) {
   const { user } = useAuth();
+  const enabled = guest ? !user : !!user;
 
-  return useQuery({
+  const history = useQuery({
     queryKey: ['continue_watching', user?.id],
+    enabled,
+    networkMode: 'always',
     queryFn: async () => {
-      // Merge the local (Dexie) rows written on this device with the account's
-      // Supabase rows, newest-wins per episode. This makes Continue Watching sync
-      // across devices instead of "whatever this device happens to have locally".
       const byEpisode = new Map<string, WatchHistoryItem>();
+      const remember = (row: WatchHistoryItem) => {
+        const existing = byEpisode.get(row.episode_id);
+        if (!existing) {
+          byEpisode.set(row.episode_id, row);
+          return;
+        }
+        const preferred = isNewerOrBetter(row, existing) ? row : existing;
+        byEpisode.set(row.episode_id, {
+          ...preferred,
+          anilist_id: row.anilist_id ?? existing.anilist_id,
+          mal_id: row.mal_id ?? existing.mal_id,
+        });
+      };
 
-      // 1. Local DB (Dexie) — updated most frequently on this device.
+      // Keep completion in the merge so a stale copy cannot restore the episode.
       try {
-        const local = await db.watchProgress
-          .orderBy('updatedAt')
-          .reverse()
-          .limit(30)
-          .toArray();
+        const local = user ? await db.watchProgress.orderBy('updatedAt').reverse().limit(30).toArray() : [];
 
         for (const item of local) {
-          if (item.completed) continue;
           let cachedMedia: any = null;
           try {
             cachedMedia = await db.cachedMedia.get(item.mediaId);
@@ -80,7 +58,7 @@ export function useContinueWatching() {
             cachedMedia = null;
           }
 
-          byEpisode.set(item.episodeId, {
+          remember({
             id: item.id,
             user_id: user?.id || 'guest',
             anime_id: item.mediaId,
@@ -90,8 +68,10 @@ export function useContinueWatching() {
             episode_number: item.episodeNumber ?? 0,
             progress_seconds: item.progress,
             duration_seconds: item.duration,
-            completed: item.completed,
+            completed: hasFinishedEpisode(item.progress, item.duration, item.completed),
             watched_at: item.updatedAt,
+            anilist_id: null,
+            mal_id: null,
           });
         }
       } catch (err) {
@@ -103,14 +83,7 @@ export function useContinueWatching() {
       // writes. Newest-wins against the Dexie row so the exact stop position sticks.
       try {
         for (const it of getLocalContinueWatching()) {
-          const existing = byEpisode.get(it.episodeId);
-          if (existing && !isNewerOrBetter(
-            { progress_seconds: it.progressSeconds, watched_at: it.watchedAt },
-            existing,
-          )) {
-            continue;
-          }
-          byEpisode.set(it.episodeId, {
+          remember({
             id: `${it.animeId}:${it.episodeId}`,
             user_id: user?.id || 'guest',
             anime_id: it.animeId,
@@ -120,8 +93,10 @@ export function useContinueWatching() {
             episode_number: it.episodeNumber ?? 0,
             progress_seconds: it.progressSeconds,
             duration_seconds: it.durationSeconds,
-            completed: false,
+            completed: hasFinishedEpisode(it.progressSeconds, it.durationSeconds, it.completed),
             watched_at: it.watchedAt,
+            anilist_id: it.anilistId ?? null,
+            mal_id: null,
           });
         }
       } catch (err) {
@@ -131,44 +106,31 @@ export function useContinueWatching() {
       // 2. Supabase — merge in cross-device progress; keep whichever is newer.
       if (user) {
         try {
-          const { data, error } = await supabase
-            .from('watch_history')
-            .select('*')
-            .eq('user_id', user.id)
-            .order('watched_at', { ascending: false })
-            .limit(30);
-
-          if (error) throw error;
-
-          for (const row of ((data as WatchHistoryItem[]) || [])) {
-            const existing = byEpisode.get(row.episode_id);
-            if (!existing || isNewerOrBetter(row, existing)) {
-              byEpisode.set(row.episode_id, row);
-            }
+          for (const row of await fetchWatchHistory(supabase, user.id, 30)) {
+            remember({ ...row, completed: hasFinishedEpisode(row.progress_seconds, row.duration_seconds, row.completed) });
           }
         } catch (err) {
           console.warn('[useContinueWatching] Supabase error:', err);
         }
       }
 
-      const merged = Array.from(byEpisode.values())
-        .filter((it) => !it.completed)
-        .sort(
-          (a, b) => new Date(b.watched_at).getTime() - new Date(a.watched_at).getTime(),
-        );
-
-      // One card per anime: show only the most recently watched episode. The list
-      // is already sorted newest-first, so the first row seen for an anime is the
-      // one the user last opened — keep it and drop the rest (e.g. Gintama EP
-      // 97/98/99 collapse to whichever episode was touched most recently).
-      const byAnime = new Map<string, WatchHistoryItem>();
-      for (const it of merged) {
-        if (!byAnime.has(it.anime_id)) byAnime.set(it.anime_id, it);
-      }
-
-      return Array.from(byAnime.values()).slice(0, 10) as WatchHistoryItem[];
+      return latestWatchedSeries(byEpisode.values());
     },
   });
+
+  const rows = enabled ? history.data ?? [] : [];
+  let ready = 0;
+  const end = rows.findIndex(row => !row.completed && ++ready === CONTINUE_WATCHING_LIMIT);
+  const candidates = end < 0 ? rows : rows.slice(0, end + 1);
+  const completed = candidates.filter(row => row.completed);
+  const episodes = useQueries({ queries: completed.map(row => episodesQuery(row.anime_id)) });
+  const episodesBySeries = new Map(completed.map((row, index) => [
+    row.anime_id, episodes[index].data?.episodes,
+  ]));
+  const data = candidates.map(row => watchResumeItem(row, episodesBySeries.get(row.anime_id)))
+    .filter(item => item !== null).slice(0, CONTINUE_WATCHING_LIMIT);
+
+  return { data, isLoading: history.isLoading };
 }
 
 export function useUpdateWatchHistory() {
@@ -200,11 +162,11 @@ export function useUpdateWatchHistory() {
       anilistId?: number | null;
       isLastEpisode?: boolean;
     }) => {
+      if (isIncognitoEnabled()) return null;
       // Netflix-style completion: an episode watched to >=90% counts as finished, so
       // it drops out of Continue Watching even if the user never hit the exact end.
-      const _dur = durationSeconds != null ? durationSeconds : 0;
-      const reachedEnd = _dur > 0 && progressSeconds / _dur >= 0.9;
-      const effectiveCompleted = completed || reachedEnd;
+      const effectiveCompleted = hasFinishedEpisode(progressSeconds, durationSeconds, completed);
+      const watchedAt = new Date().toISOString();
 
       // Build upsert object dynamically to only include mal_id/anilist_id if provided
       const upsertData: any = {
@@ -217,7 +179,7 @@ export function useUpdateWatchHistory() {
         progress_seconds: Math.round(progressSeconds),
         duration_seconds: durationSeconds != null ? Math.round(durationSeconds) : durationSeconds,
         completed: effectiveCompleted,
-        watched_at: new Date().toISOString(),
+        watched_at: watchedAt,
       };
 
       console.debug('[useUpdateWatchHistory] Received IDs:', { malId, anilistId });
@@ -246,7 +208,7 @@ export function useUpdateWatchHistory() {
           episodeNumber,
           progress: progressSeconds,
           duration: durationSeconds || 0,
-          updatedAt: new Date().toISOString(),
+          updatedAt: watchedAt,
           completed: effectiveCompleted,
         });
       } catch (err) {
@@ -281,6 +243,7 @@ export function useUpdateWatchHistory() {
       return data;
     },
     onSuccess: (data, variables) => {
+      if (isIncognitoEnabled()) return;
       queryClient.invalidateQueries({ queryKey: ['watch_history'] });
       queryClient.invalidateQueries({ queryKey: ['profile-watch-time'] });
       queryClient.invalidateQueries({ queryKey: ['continue_watching'] });
@@ -363,6 +326,38 @@ export function useUpdateWatchHistory() {
   });
 }
 
+export function useRemoveWatchHistory() {
+  const queryClient = useQueryClient();
+  const { user } = useAuth();
+
+  return useMutation({
+    networkMode: 'always',
+    mutationFn: async (animeId: string) => {
+      if (user) {
+        const { error } = await supabase
+          .from('watch_history')
+          .delete()
+          .eq('user_id', user.id)
+          .eq('anime_id', animeId);
+        if (error) throw error;
+      }
+
+      removeSeriesFromLocalContinueWatching(animeId);
+      if (typeof indexedDB !== 'undefined') {
+        await db.watchProgress.where('mediaId').equals(animeId).delete();
+      }
+    },
+    onSettled: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['continue_watching', user?.id] }),
+        queryClient.invalidateQueries({ queryKey: ['watch_history', user?.id] }),
+        queryClient.invalidateQueries({ queryKey: ['profile-watch-time'] }),
+        queryClient.invalidateQueries({ queryKey: ['badge-progress', user?.id] }),
+      ]);
+    },
+  });
+}
+
 export function useClearAllWatchHistory() {
   const queryClient = useQueryClient();
   const { user } = useAuth();
@@ -409,7 +404,7 @@ export async function getSavedProgress(
       candidates.push({
         progress: row.progress || 0,
         duration: row.duration || 0,
-        completed: !!row.completed,
+        completed: hasFinishedEpisode(row.progress, row.duration, row.completed),
         updatedAt: row.updatedAt,
       });
     }
@@ -423,7 +418,7 @@ export async function getSavedProgress(
       candidates.push({
         progress: local.progressSeconds || 0,
         duration: local.durationSeconds || 0,
-        completed: false,
+        completed: hasFinishedEpisode(local.progressSeconds, local.durationSeconds, local.completed),
         updatedAt: local.watchedAt,
       });
     }
@@ -443,7 +438,7 @@ export async function getSavedProgress(
         candidates.push({
           progress: data.progress_seconds || 0,
           duration: data.duration_seconds || 0,
-          completed: !!data.completed,
+          completed: hasFinishedEpisode(data.progress_seconds, data.duration_seconds, data.completed),
           updatedAt: data.watched_at,
         });
       }
@@ -453,16 +448,14 @@ export async function getSavedProgress(
   }
 
   if (candidates.length === 0) return null;
-  // Newest-wins with the 1s tie-break (same rule as the rail merge): a stale
-  // zero-progress seed must never beat a real position that landed within the
-  // same second — the "resume restarts at 0:00 on the other device" bug.
+  // Use the same reconciliation as the home row, including its completion tie-break.
   let best = candidates[0];
   for (let i = 1; i < candidates.length; i += 1) {
     const incoming = candidates[i];
     if (
       isNewerOrBetter(
-        { progress_seconds: incoming.progress, watched_at: incoming.updatedAt },
-        { progress_seconds: best.progress, watched_at: best.updatedAt },
+        { progress_seconds: incoming.progress, watched_at: incoming.updatedAt, completed: incoming.completed },
+        { progress_seconds: best.progress, watched_at: best.updatedAt, completed: best.completed },
       )
     ) {
       best = incoming;

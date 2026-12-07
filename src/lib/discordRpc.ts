@@ -9,6 +9,8 @@
  * read so existing installs stay opted-in without needing a re-install.
  */
 
+import { isIncognitoEnabled } from '@/lib/incognito';
+
 // ---------------------------------------------------------------------------
 // Types
 // ---------------------------------------------------------------------------
@@ -105,7 +107,7 @@ export function isDiscordRpcEnabled(): boolean {
 }
 
 export function canShowDiscordRpc(): boolean {
-  return hasElectronRpc() && getDiscordRpcSettings().enabled;
+  return !isIncognitoEnabled() && hasElectronRpc() && getDiscordRpcSettings().enabled;
 }
 
 // ---------------------------------------------------------------------------

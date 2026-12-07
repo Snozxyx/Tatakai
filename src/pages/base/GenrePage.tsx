@@ -1,5 +1,6 @@
 import uiI18n from '@/lib/uiI18n';
-import { useMemo, useRef } from 'react';
+import { lazy, useMemo, useRef } from 'react';
+import { useAppThemePresentation } from '@/hooks/ui/useAppThemePresentation';
 import { useTranslation } from 'react-i18next';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { ChevronLeft, ChevronRight, SearchX } from 'lucide-react';
@@ -34,7 +35,14 @@ const toSlug = (genre: string) => genre.toLowerCase().replace(/\s+/g, '-');
  * filtered view can be linked and the browser's back button steps through it;
  * the genre stays in the path, where the rest of the app already links it.
  */
+const CinemaBrowsePage = lazy(() => import('@/themes/cinema/CinemaBrowsePage'));
+
 export default function GenrePage() {
+  const presentation = useAppThemePresentation();
+  return presentation === 'cinema' ? <CinemaBrowsePage /> : <TatakaiGenrePage />;
+}
+
+function TatakaiGenrePage() {
   const { t } = useTranslation();
   const { genre: genreSlug } = useParams<{ genre?: string }>();
   const [params, setParams] = useSearchParams();

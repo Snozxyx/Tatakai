@@ -1,5 +1,5 @@
 export function getSubtitleSelectionKey(subtitle, index) {
-    const baseKey = subtitle.url || subtitle.label || subtitle.lang || `subtitle-${index}`;
+    const baseKey = subtitle.originalUrl || subtitle.url || subtitle.label || subtitle.lang || `subtitle-${index}`;
     return `${subtitle.lang === 'custom' ? 'custom' : 'sub'}:${baseKey}`;
 }
 function parseTimestamp(value) {
@@ -12,6 +12,11 @@ function parseTimestamp(value) {
     const ms = Number(match[4] || 0);
     const total = hours * 3600 + minutes * 60 + seconds + ms / 1000;
     return Number.isFinite(total) ? total : null;
+}
+function parseLooseTimestamp(value) {
+    const [whole, fraction = '0'] = value.trim().split(/[.,]/);
+    const seconds = whole.split(':').reduce((total, part) => total * 60 + Number(part), 0);
+    return seconds + Number('0.' + fraction);
 }
 function formatTimestamp(value) {
     const totalMs = Math.max(0, Math.round(value * 1000));
@@ -130,7 +135,20 @@ function cuesToVtt(cues) {
         }),
     ].join('\n\n');
 }
-export function normalizeSubtitleToVtt(rawText) {
+const MICRODVD_CUE = /^\{(\d+)\}\{(\d+)\}(.*)$/;
+const SUBVIEWER_TIMES = /^(\d{1,2}:\d{2}:\d{2}[.,]\d{1,3})\s*,\s*(\d{1,2}:\d{2}:\d{2}[.,]\d{1,3})$/;
+const TIMED_TEXT_LINE = /^\[(\d{1,2}:\d{2}(?::\d{2})?(?:[.,]\d{1,3})?)\]\s*(.+)$/;
+const cue = (start, end, text) => ({ start, end, text, settings: '' });
+const validCue = ({ start, end, text }) => start != null && end != null && end > start && text.trim();
+
+export class SubtitleFrameRateRequired extends Error {
+    constructor() {
+        super('Enter the video frame rate to load this MicroDVD subtitle.');
+        this.name = 'SubtitleFrameRateRequired';
+    }
+}
+
+export function normalizeSubtitleToVtt(rawText, frameRate) {
     const text = String(rawText || '');
     const trimmed = text.trim();
     if (!trimmed)
@@ -138,13 +156,41 @@ export function normalizeSubtitleToVtt(rawText) {
     if (/^<!doctype html/i.test(trimmed) || /^<html/i.test(trimmed)) {
         return '';
     }
+    if (isAssScript(text)) return cuesToVtt(normalizeAssToCues(text));
     if (trimmed.includes('-->')) {
-        return cuesToVtt(normalizeParsedCues(text));
+        const vtt = cuesToVtt(normalizeParsedCues(text));
+        if (!vtt || !/^WEBVTT(?:\s|$)/.test(trimmed)) return vtt;
+        const blocks = trimmed.replace(/\r/g, '').split(/\n{2,}/);
+        const styling = blocks.slice(1).filter(block => /^(STYLE|REGION)(?:\s|$)/.test(block));
+        return [blocks[0].startsWith('WEBVTT') && !blocks[0].includes('-->') ? blocks[0] : 'WEBVTT',
+            ...styling, vtt.slice(8)].join('\n\n');
     }
-    if (isAssScript(text)) {
-        return cuesToVtt(normalizeAssToCues(text));
+    const lines = trimmed.replace(/\r/g, '').split('\n').map(line => line.trim());
+    const frames = lines.map(line => MICRODVD_CUE.exec(line)).filter(Boolean);
+    if (frames.length) {
+        const first = frames[0];
+        const header = first[1] === first[2] && ['0', '1'].includes(first[1]) && /^\d+(?:[.,]\d+)?$/.test(first[3].trim());
+        const fps = header ? Number(frames.shift()[3].replace(',', '.')) : frameRate;
+        if (!(fps > 0 && fps <= 240)) throw new SubtitleFrameRateRequired();
+        return cuesToVtt(frames.map(([, start, end, body]) => cue(Number(start) / fps, Number(end) / fps,
+            body.replace(/\{[a-z]:[^}]*\}/gi, '').replace(/\|/g, '\n'))).filter(validCue));
     }
-    return '';
+
+    const subViewer = [];
+    for (let i = 0; i < lines.length; i++) {
+        const times = SUBVIEWER_TIMES.exec(lines[i]);
+        if (!times) continue;
+        const body = [];
+        for (let j = i + 1; j < lines.length && lines[j] && !SUBVIEWER_TIMES.test(lines[j]); j++) body.push(lines[j]);
+        subViewer.push(cue(parseLooseTimestamp(times[1]), parseLooseTimestamp(times[2]), body.join('\n').replace(/\[br\]/gi, '\n')));
+    }
+    if (subViewer.length) return cuesToVtt(subViewer.filter(validCue));
+
+    const timed = lines.map(line => TIMED_TEXT_LINE.exec(line)).filter(Boolean)
+        .map(([, time, body]) => ({ start: parseLooseTimestamp(time), body }))
+        .sort((a, b) => a.start - b.start);
+    return cuesToVtt(timed.map(({ start, body }, index) => cue(start,
+        timed[index + 1]?.start ?? start + 3, body)).filter(validCue));
 }
 export function parseVttCues(rawText) {
     const cues = normalizeParsedCues(rawText);

@@ -116,6 +116,7 @@ export function useFollow(targetUserId?: string) {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['isFollowing', user?.id, targetUserId] });
       queryClient.invalidateQueries({ queryKey: ['followStats', targetUserId] });
+      queryClient.invalidateQueries({ queryKey: ['library-comparison', user?.id, 'people'] });
       analytics.trackEvent('follow_user', { target_user_id: targetUserId });
       toast.success(uiI18n.t('app.followed_user_b415041d'));
     },
@@ -139,6 +140,7 @@ export function useFollow(targetUserId?: string) {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['isFollowing', user?.id, targetUserId] });
       queryClient.invalidateQueries({ queryKey: ['followStats', targetUserId] });
+      queryClient.invalidateQueries({ queryKey: ['library-comparison', user?.id, 'people'] });
       analytics.trackEvent('unfollow_user', { target_user_id: targetUserId });
       toast.success(uiI18n.t('app.unfollowed_user_91acbf80'));
     },

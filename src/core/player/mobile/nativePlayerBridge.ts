@@ -16,6 +16,7 @@ type PlayerEvent = {
 };
 
 export type NativePlayerOpenOptions = {
+  presentation?: 'cinema';
   mimeType?: string;
   sessionId?: string;
   playWhenReady?: boolean;
@@ -38,9 +39,13 @@ export type NativePlayerOpenOptions = {
   preferredSubtitleLanguage?: string;
   subtitlesEnabled?: boolean;
   assFonts?: string[];
+  autoPiP?: boolean;
+  restoreVideo?: boolean;
+  artwork?: string;
+  subtitlePreferences?: Record<string, unknown>;
 };
 
-export type NativePlayerEventName = 'playerProgress' | 'playerEnded' | 'playerClosed' | 'playerError' | 'playerSourceRequested' | 'playerQueueRequested' | 'playerNextRequested' | 'playerPreviousRequested' | 'playerItemChanged';
+export type NativePlayerEventName = 'playerProgress' | 'playerEnded' | 'playerClosed' | 'playerError' | 'playerSourceRequested' | 'playerQueueRequested' | 'playerNextRequested' | 'playerPreviousRequested' | 'playerItemChanged' | 'playerMinimized' | 'playerExpanded';
 
 type NativePlayerPlugin = {
   open(options: NativePlayerOpenOptions): Promise<{ success: boolean; error?: string }>;
@@ -77,7 +82,7 @@ export function installNativePlayerBridge(): void {
     return () => listeners.delete(listener);
   };
 
-  (['playerProgress', 'playerEnded', 'playerClosed', 'playerError', 'playerSourceRequested', 'playerQueueRequested', 'playerNextRequested', 'playerPreviousRequested', 'playerItemChanged'] as const).forEach((eventName) => {
+  (['playerProgress', 'playerEnded', 'playerClosed', 'playerError', 'playerSourceRequested', 'playerQueueRequested', 'playerNextRequested', 'playerPreviousRequested', 'playerItemChanged', 'playerMinimized', 'playerExpanded'] as const).forEach((eventName) => {
     void plugin.addListener(eventName, (event) => {
       listeners.forEach((listener) => {
         try { listener({ ...event, type: eventName }); } catch { /* isolated listener */ }
@@ -105,7 +110,12 @@ export async function openNativePlayer(options: NativePlayerOpenOptions): Promis
   const runtime = readRuntime();
   if (!runtime) return { success: false, error: 'Native torrent playback is unavailable in this app build.' };
   try {
-    return await runtime.openNativePlayer({ ...options, allowDisplaySwitch: options.allowDisplaySwitch ?? (isTV() && localStorage.getItem('tatakai-tv-disruptive-refresh') === 'true') });
+    const television = isTV();
+    return await runtime.openNativePlayer({
+      ...options,
+      presentation: !television && document.body.dataset.appPresentation === 'cinema' ? 'cinema' : undefined,
+      allowDisplaySwitch: options.allowDisplaySwitch ?? (television && localStorage.getItem('tatakai-tv-disruptive-refresh') === 'true'),
+    });
   } catch (error) {
     return { success: false, error: error instanceof Error ? error.message : String(error) };
   }

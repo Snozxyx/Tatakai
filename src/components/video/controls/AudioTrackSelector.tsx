@@ -24,8 +24,10 @@ export function AudioTrackSelector({
   if (audioTracks.length === 0) return null;
 
   return (
-    <div className="relative">
+    <div className="relative" data-player-quick-menu="audio">
       <button
+        type="button"
+        aria-expanded={showAudioMenu}
         onClick={onToggleMenu}
         className={`p-2 rounded-lg hover:bg-white/10 transition-colors pointer-events-auto ${audioTracks.length > 1 ? "text-primary" : ""}`}
         title={t('player.audioTracks')}

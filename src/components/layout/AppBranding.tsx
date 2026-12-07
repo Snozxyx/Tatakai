@@ -12,6 +12,9 @@ import { AppThemeBackgroundProvider } from './AppThemeBackground';
 import { appThemeBackground } from '@/lib/themeBackground';
 import { useDesktopBackdrop } from '@/lib/desktopBackdrop';
 import { CanvasReadability } from './CanvasReadability';
+import { resolveAppThemePresentation } from '@/lib/appThemePresentation';
+import '@/themes/morpher/morpher.css';
+import '@/themes/cinema/cinema.css';
 
 /** Only committed stores reach this runtime. Editors keep previews scoped locally. */
 export function BrandRuntimeProvider({ children }: { children: ReactNode }) {
@@ -32,6 +35,7 @@ export function BrandRuntimeProvider({ children }: { children: ReactNode }) {
   const { settings } = useCustomization();
   const television = isTV();
   const theme = television ? tv.appearance.theme : main.theme;
+  const presentation = television ? 'tatakai' : resolveAppThemePresentation(theme, settings.customThemes);
   const customization = getThemeCustomization(settings, theme);
   const palette = useMemo(() => resolveThemePalette(theme, customization.palette), [theme, customization.palette, main.themeInfo]);
   const variant = resolveLogoVariant(customization.logo, theme);
@@ -45,11 +49,16 @@ export function BrandRuntimeProvider({ children }: { children: ReactNode }) {
       mutedForeground: palette.mutedForeground, border: palette.border, card: palette.card,
     }).catch(() => undefined);
   }, [theme, palette, television, tv.reduced, main.reduceMotion, main.highContrast]);
+  useLayoutEffect(() => {
+    document.body.dataset.appPresentation = presentation;
+    return () => { delete document.body.dataset.appPresentation; };
+  }, [presentation]);
   useEffect(() => {
     let icon = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
     if (!icon) { icon = document.createElement('link'); icon.rel = 'icon'; document.head.appendChild(icon); }
-    icon.type = 'image/png'; icon.href = mode === 'adult' ? adultBrandLogo(resolveLogoVariant('auto', theme) === 'light') : brandLogoSource(variant);
-  }, [variant, mode, theme]);
+    const automatic = !customization.logo || customization.logo === 'auto';
+    icon.type = 'image/png'; icon.href = mode === 'adult' && automatic ? adultBrandLogo(variant === 'light') : brandLogoSource(variant);
+  }, [variant, mode, customization.logo]);
   useEffect(() => {
     void syncCommittedLauncher(variant).catch(() => undefined);
   }, [variant]);

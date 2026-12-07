@@ -3,6 +3,7 @@ const test = async (_name, run) => { await run(); };
 const expect = value => ({ toBe: expected => assert.equal(value, expected), toEqual: expected => assert.deepEqual(value, expected) });
 import sharp from 'sharp';
 import { readFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
 import { exteriorMask, normalizeTile } from './generate-branding-assets.mjs';
 
 await test('exterior normalization preserves disconnected white artwork and the light tile fill', async () => {
@@ -27,6 +28,15 @@ await test('generated light and monochrome logos have transparent corners and op
   }
   const catalog = JSON.parse(await readFile('ios/App/App/Assets.xcassets/AppIcon.appiconset/Contents.json', 'utf8'));
   expect(catalog.images.map(image => image.appearances?.[0]?.value ?? 'any')).toEqual(['any', 'dark', 'tinted']);
+});
+
+await test('all selectable in-app logos contain different artwork', async () => {
+  const hashes = [];
+  for (const variant of ['dark', 'light', 'monochrome', 'legacy']) {
+    const pixels = await sharp(`public/assets/branding/${variant}.png`).ensureAlpha().raw().toBuffer();
+    hashes.push(createHash('sha256').update(pixels).digest('hex'));
+  }
+  expect(new Set(hashes).size).toBe(4);
 });
 
 await test('desktop and ordinary PWA icons preserve rounded transparent corners', async () => {

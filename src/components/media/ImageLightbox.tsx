@@ -19,15 +19,26 @@ import { uploadUserMedia } from '@/lib/userMedia';
 import { isAllowedImageUrl } from '@/lib/imageHosts';
 import { cn } from '@/lib/utils';
 import { optimizedImageUrl, originalImageUrl } from '@/lib/media/imageUrl';
+import { useAppThemePresentation } from '@/hooks/ui/useAppThemePresentation';
+import { MorpherLightboxViewer } from './MorpherLightboxViewer';
+import { isVideoMedia, type LightboxRect } from '@/lib/media/lightbox';
+import { useToggleGifBookmark } from '@/hooks/community/useGifBookmarks';
 
 export interface LightboxImage {
   url: string;
   alt?: string;
+  kind?: 'image' | 'gif' | 'video';
+  poster?: string;
+  width?: number;
+  height?: number;
 }
+
+export interface LightboxOpenOptions { trigger?: HTMLElement | null; source?: HTMLElement | null }
 
 interface LightboxContextValue {
   /** Open the viewer on a set of images, starting at `startIndex`. */
-  open: (images: LightboxImage[], startIndex?: number) => void;
+  open: (images: LightboxImage[], startIndex?: number, options?: LightboxOpenOptions) => void;
+  isOpen: boolean;
 }
 
 const LightboxContext = createContext<LightboxContextValue | null>(null);
@@ -35,7 +46,7 @@ const LightboxContext = createContext<LightboxContextValue | null>(null);
 /** Access the app-level image viewer. Safe no-op if no provider is mounted. */
 export function useLightbox(): LightboxContextValue {
   useUiTranslation();
-  return useContext(LightboxContext) ?? { open: () => {} };
+  return useContext(LightboxContext) ?? { open: () => {}, isOpen: false };
 }
 
 const MIN_SCALE = 1;
@@ -86,16 +97,28 @@ export function LightboxProvider({ children }: { children: React.ReactNode }) {
   const [images, setImages] = useState<LightboxImage[]>([]);
   const [index, setIndex] = useState(0);
   const [isOpen, setIsOpen] = useState(false);
+  const [origin, setOrigin] = useState<LightboxRect | null>(null);
+  const [originIndex, setOriginIndex] = useState(0);
+  const opener = useRef<HTMLElement | null>(null);
+  const sourceElement = useRef<HTMLElement | null>(null);
 
-  const open = useCallback((imgs: LightboxImage[], startIndex = 0) => {
+  const open = useCallback((imgs: LightboxImage[], startIndex = 0, options?: LightboxOpenOptions) => {
     const list = (imgs || []).filter((i) => i && i.url);
     if (!list.length) return;
-    setImages(list.map(image => ({ ...image, url: originalImageUrl(image.url) })));
-    setIndex(Math.min(Math.max(0, startIndex), list.length - 1));
+    const selectedIndex = Math.min(Math.max(0, Number.isFinite(startIndex) ? Math.trunc(startIndex) : 0), list.length - 1);
+    const trigger = options?.trigger || (typeof document !== 'undefined' && typeof HTMLElement !== 'undefined' && document.activeElement instanceof HTMLElement ? document.activeElement : null);
+    opener.current = trigger;
+    const media = options?.source || (trigger?.matches('img,video') ? trigger : trigger?.querySelector<HTMLElement>('img,video'));
+    sourceElement.current = media || trigger;
+    const rect = sourceElement.current?.getBoundingClientRect();
+    setOrigin(rect && rect.width > 0 && rect.height > 0 ? { left: rect.left, top: rect.top, width: rect.width, height: rect.height } : null);
+    setOriginIndex(selectedIndex);
+    setImages(list.map((image, index) => ({ ...image, url: originalImageUrl(image.url), ...(index === selectedIndex && typeof HTMLImageElement !== 'undefined' && media instanceof HTMLImageElement && media.naturalWidth ? { width: image.width || media.naturalWidth, height: image.height || media.naturalHeight } : {}) })));
+    setIndex(selectedIndex);
     setIsOpen(true);
   }, []);
 
-  const value = useMemo(() => ({ open }), [open]);
+  const value = useMemo(() => ({ open, isOpen }), [open, isOpen]);
 
   return (
     <LightboxContext.Provider value={value}>
@@ -106,6 +129,7 @@ export function LightboxProvider({ children }: { children: React.ReactNode }) {
         isOpen={isOpen}
         onIndexChange={setIndex}
         onOpenChange={setIsOpen}
+        origin={origin} originIndex={originIndex} opener={opener.current} source={sourceElement.current}
       />
     </LightboxContext.Provider>
   );
@@ -125,15 +149,22 @@ function LightboxViewer({
   isOpen,
   onIndexChange,
   onOpenChange,
+  origin, originIndex, opener, source,
 }: {
   images: LightboxImage[];
   index: number;
   isOpen: boolean;
   onIndexChange: (i: number) => void;
   onOpenChange: (open: boolean) => void;
+  origin?: LightboxRect | null;
+  originIndex: number;
+  opener?: HTMLElement | null;
+  source?: HTMLElement | null;
 }) {
   useUiTranslation();
   const { user } = useAuth();
+  const morpher = useAppThemePresentation() === 'morpher';
+  const gifBookmark = useToggleGifBookmark();
   const { t: translate } = useTranslation();
   const queryClient = useQueryClient();
   const containerRef = useRef<HTMLDivElement>(null);
@@ -240,6 +271,14 @@ function LightboxViewer({
   const save = async () => {
     if (!current || busy) return;
     if (!user) { toast.error(translate('media.viewer.signInToSave')); return; }
+    if (morpher && isVideoMedia(current)) {
+      if (current.kind === 'gif') {
+        const saved = queryClient.getQueryData<{ gif_url: string }[]>(['gif-bookmarks', user.id]);
+        if (saved?.some(item => item.gif_url === current.url)) { toast.success(translate('media.viewer.savedToImages')); return; }
+        gifBookmark.mutate({ gif: { id: current.url, url: current.url, preview: current.poster || current.url, title: current.alt || '', width: current.width, height: current.height }, bookmarked: false });
+      }
+      return;
+    }
     if (!isFetchSafe(current.url)) { toast.error(translate('media.viewer.hostNotAllowedSave')); return; }
     setBusy('save');
     try {
@@ -272,7 +311,9 @@ function LightboxViewer({
   );
 
   return (
-    <DialogPrimitive.Root open={isOpen} onOpenChange={onOpenChange}>
+    morpher ? <MorpherLightboxViewer images={images} index={index} open={isOpen} onOpenChange={onOpenChange} onIndexChange={onIndexChange} origin={origin} originIndex={originIndex} opener={opener} source={source}
+      onDownload={() => void download()} onExternal={openExternal} onSave={user && (!isVideoMedia(current) || current?.kind === 'gif') ? () => void save() : undefined} busy={!!busy || gifBookmark.isPending} />
+    : <DialogPrimitive.Root open={isOpen} onOpenChange={onOpenChange}>
       <DialogPrimitive.Portal>
         <DialogPrimitive.Overlay className="fixed inset-0 z-[60] bg-black/90 backdrop-blur-sm data-[state=open]:animate-in data-[state=open]:fade-in-0" />
         <DialogPrimitive.Content

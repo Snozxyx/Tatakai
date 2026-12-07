@@ -18,7 +18,7 @@ export const CosmeticAvatar = forwardRef<ElementRef<typeof Avatar>, ComponentPro
 );
 CosmeticAvatar.displayName = 'CosmeticAvatar';
 
-export function CosmeticName({ userId, children }: { userId?: string | null; children: ReactNode }) {
+export function CosmeticName({ userId, children, wrap }: { userId?: string | null; children: ReactNode; wrap?: boolean }) {
   const custom = useIdentityCosmetics(userId);
-  return <ProfileNameplate nameplate={custom.nameplate}>{children}</ProfileNameplate>;
+  return <ProfileNameplate nameplate={custom.nameplate} wrap={wrap}>{children}</ProfileNameplate>;
 }

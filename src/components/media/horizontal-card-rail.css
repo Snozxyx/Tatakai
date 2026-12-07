@@ -1,0 +1,56 @@
+.horizontal-card-rail {
+  container-type: inline-size;
+}
+
+.horizontal-card-rail-track {
+  --rail-gap: .75rem;
+  --rail-full-cards: 2;
+  display: flex;
+  gap: var(--rail-gap);
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-inline: contain;
+  scrollbar-width: none;
+}
+
+.horizontal-card-rail-track::-webkit-scrollbar { display: none; }
+
+.horizontal-card-rail[data-wide] .horizontal-card-rail-track {
+  --rail-full-cards: 1;
+}
+
+.horizontal-card-rail-track > .horizontal-card-rail-item {
+  flex-basis: calc((100% - var(--rail-full-cards) * var(--rail-gap)) / (var(--rail-full-cards) + .5));
+}
+
+.horizontal-card-rail-preview {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: 0;
+  width: clamp(1.5rem, 10%, 4.5rem);
+  pointer-events: none;
+  background: linear-gradient(to right, transparent, hsl(var(--background) / .75));
+  -webkit-backdrop-filter: blur(4px);
+  backdrop-filter: blur(4px);
+  mask-image: linear-gradient(to right, transparent, black);
+}
+
+.horizontal-card-rail-preview:dir(rtl) {
+  background: linear-gradient(to left, transparent, hsl(var(--background) / .75));
+  mask-image: linear-gradient(to left, transparent, black);
+}
+
+@container (min-width: 32rem) {
+  .horizontal-card-rail-track { --rail-full-cards: 3; }
+  .horizontal-card-rail[data-wide] .horizontal-card-rail-track { --rail-full-cards: 2; }
+}
+
+@container (min-width: 48rem) {
+  .horizontal-card-rail-track { --rail-full-cards: 4; }
+  .horizontal-card-rail[data-wide] .horizontal-card-rail-track { --rail-full-cards: 3; }
+}
+
+@container (min-width: 64rem) {
+  .horizontal-card-rail-track { --rail-full-cards: 5; }
+  .horizontal-card-rail[data-wide] .horizontal-card-rail-track { --rail-full-cards: 4; }
+}

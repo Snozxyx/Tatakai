@@ -77,6 +77,7 @@ export function seanimeAdapterFactory(code: string, htmlParser: any, hostFetch: 
       const settled = await Promise.allSettled((settings.episodeServers || []).map(async (server: string) => {
         const result = await call('findEpisodeServer', episode, server);
         return (result.videoSources || []).map((v: any) => ({ url: v.url, quality: v.quality, server,
+          audioLanguage: v.audioLanguage || result.audioLanguage || episode.audioLanguage,
           sourceType: v.type === 'm3u8' ? 'hls' : 'mp4', headers: result.headers || {},
           subtitles: (v.subtitles || []).map((s: any) => ({ url: s.url, language: s.language, lang: s.language, label: s.language, default: s.isDefault })) }));
       }));

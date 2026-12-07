@@ -16,8 +16,8 @@ async function withTimeout(operation, timeoutMs, message) {
         ]);
     } finally { clearTimeout(timer); }
 }
-function configuration(config) {
-    if (!config || !QUALITIES.includes(config.quality) || !Number.isInteger(config.maxOutputHeight) || config.maxOutputHeight < 240 || config.maxOutputHeight > 1080) throw new Error('Invalid RTX configuration');
+function configuration(config, maxOutputHeight = 1080) {
+    if (!config || !QUALITIES.includes(config.quality) || !Number.isInteger(config.maxOutputHeight) || config.maxOutputHeight < 240 || config.maxOutputHeight > maxOutputHeight) throw new Error('Invalid video enhancement configuration');
     if (config.purpose && !['playback', 'preview'].includes(config.purpose)) throw new Error('Invalid RTX session purpose');
     return { quality: config.quality, maxOutputHeight: config.maxOutputHeight, purpose: config.purpose || 'playback', hdr: false };
 }
@@ -35,29 +35,39 @@ function resolveBinaryRoot(app, resourcesPath = process.resourcesPath) {
     return path.join(projectRoot, 'resources', 'bin', 'rtx-video');
 }
 function registerRtxVideo(ipcMain, app, electron) {
-    const binaryRoot = resolveBinaryRoot(app);
-    const executable = path.join(binaryRoot, 'tatakai-rtx-video.exe');
+    const amf = !app.isPackaged && process.env?.TATAKAI_AMF_BENCHMARK === '1';
+    const name = amf ? 'AMD AMF benchmark' : 'RTX Video';
+    const sdk = amf ? 'amd-amf' : 'nvidia-rtx-video';
+    const maxOutputHeight = amf ? 1440 : 1080;
+    const binaryRoot = amf ? path.resolve(__dirname, '../../../.cache/amf-video') : resolveBinaryRoot(app);
+    const executable = path.join(binaryRoot, amf ? 'tatakai-amf-video.exe' : 'tatakai-rtx-video.exe');
     const sessions = new Map();
     const preferenceFile = path.join(app.getPath('userData'), 'rtx-video-gpu.json');
     const requestedGpu = () => { try { return JSON.parse(fs.readFileSync(preferenceFile, 'utf8')).enabled === true; } catch { return false; } };
     const probeCapability = async () => {
-        const unavailable = reason => ({ available: false, reason, maxOutputHeight: 1080, dedicatedGpuRequested: requestedGpu() });
+        const gpuPreferences = () => ({ ...(amf ? { engine: 'amd-amf' } : {}), dedicatedGpuRequested: !amf && requestedGpu() });
+        const unavailable = reason => ({ available: false, reason, maxOutputHeight, ...gpuPreferences() });
         if (process.platform !== 'win32' || process.arch !== 'x64') return unavailable('RTX Video requires the Windows x64 desktop app.');
         if (!electron.sharedTexture?.importSharedTexture) return unavailable('This desktop build does not support shared GPU textures.');
-        if (!fs.existsSync(executable) || !fs.existsSync(path.join(binaryRoot, 'nvngx_vsr.dll'))) return unavailable('This app build does not include the RTX Video runtime. Install a Tatakai build with RTX Video support.');
+        if (!fs.existsSync(executable) || (!amf && !fs.existsSync(path.join(binaryRoot, 'nvngx_vsr.dll')))) {
+            return unavailable(amf ? 'Build the AMF benchmark helper first.' : 'This app build does not include the RTX Video runtime. Install a Tatakai build with RTX Video support.');
+        }
         try {
             const { stdout } = await execFileAsync(executable, ['--probe'], { windowsHide: true, timeout: 15000, maxBuffer: 16384, cwd: binaryRoot });
             const probe = JSON.parse(stdout.trim());
-            if (probe.protocol !== 1 || probe.sdk !== 'nvidia-rtx-video' || probe.initialized !== true) return unavailable(probe.reason || 'The NVIDIA runtime could not initialize on this GPU/driver.');
+            if (probe.protocol !== 1 || probe.sdk !== sdk || probe.initialized !== true) return unavailable(probe.reason || `${name} could not initialize on this GPU/driver.`);
             const gpu = await withTimeout(() => app.getGPUInfo('complete'), 5000, 'The GPU compatibility check timed out. Try again or restart the desktop app.');
             if (gpu.auxAttributes?.displayType && !String(gpu.auxAttributes.displayType).startsWith('ANGLE_D3D11')) return unavailable('RTX Video requires the hardware-accelerated D3D11 renderer. This session uses a different graphics backend.');
             const active = gpu.gpuDevice?.find(device => device.active);
-            if (!active || active.vendorId !== 0x10de) return { ...unavailable('RTX Video needs Tatakai to render on the NVIDIA GPU. Restart using the NVIDIA GPU to enable it.'), restartRequired: true, dedicatedGpuRequested: requestedGpu() };
-            return { available: true, reason: '', adapter: String(probe.adapter || 'NVIDIA RTX'), maxOutputHeight: 1080, dedicatedGpuRequested: requestedGpu() };
+            if (amf && (!active || active.vendorId !== 0x1002 || active.deviceId !== probe.deviceId)) {
+                return unavailable('The active Electron adapter must match the Radeon used by the AMF helper.');
+            }
+            if (!amf && (!active || active.vendorId !== 0x10de)) return { ...unavailable('RTX Video needs Tatakai to render on the NVIDIA GPU. Restart using the NVIDIA GPU to enable it.'), restartRequired: true, dedicatedGpuRequested: requestedGpu() };
+            return { available: true, reason: '', adapter: String(probe.adapter || name), maxOutputHeight, ...gpuPreferences() };
         } catch (error) {
             if (/application control|blocked.*policy|blocked this file/i.test(error.message || '') || error.code === 'EACCES') return unavailable('Windows Application Control blocked the RTX Video helper. A trusted, signed RTX-enabled Tatakai build is required on this device.');
-            try { const result = JSON.parse(error.stdout?.trim()); if (result.reason) return unavailable(`RTX Video could not initialize. ${String(result.reason).slice(0, 200)}`); } catch { /* Process or loader failure without a JSON response. */ }
-            return unavailable(`RTX Video could not initialize. ${error.message.slice(0, 180)}`);
+            try { const result = JSON.parse(error.stdout?.trim()); if (result.reason) return unavailable(`${name} could not initialize. ${String(result.reason).slice(0, 200)}`); } catch { /* Process or loader failure without a JSON response. */ }
+            return unavailable(`${name} could not initialize. ${error.message.slice(0, 180)}`);
         }
     };
     let capabilityInFlight;
@@ -94,7 +104,7 @@ function registerRtxVideo(ipcMain, app, electron) {
         return { restarting: true };
     });
     ipcMain.handle('rtx-video:start', async (event, config) => {
-        config = configuration(config);
+        config = configuration(config, maxOutputHeight);
         const caps = await capability();
         if (!caps.available) throw new Error(caps.reason);
         for (const [token, session] of sessions) if (session.sender.id === event.sender.id && session.purpose === config.purpose) close(token);
@@ -129,7 +139,12 @@ function registerRtxVideo(ipcMain, app, electron) {
         send(session, { type: 'configure', ...config });
         return { session: token };
     });
-    ipcMain.handle('rtx-video:configure', (event, token, config) => { const session = owned(event, token); session.configured = false; send(session, { type: 'configure', ...configuration(config) }); });
+    ipcMain.handle('rtx-video:configure', (event, token, config) => {
+        const next = configuration(config, maxOutputHeight);
+        const session = owned(event, token);
+        session.configured = false;
+        send(session, { type: 'configure', ...next });
+    });
     ipcMain.handle('rtx-video:frame', (event, frame) => {
         validateFrame(frame);
         const session = owned(event, frame.session);

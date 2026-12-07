@@ -10,7 +10,7 @@ import uiI18n from '@/lib/uiI18n';
 import { useUiTranslation } from '@/hooks/ui/useUiTranslation';
 import { CachedProfileImage } from '@/components/ui/cached-profile-image';
 import { useProfileWatchTime } from '@/hooks/user/useProfileWatchTime';
-import { Suspense, cloneElement, isValidElement, useEffect, useMemo, useRef, useState, type AriaAttributes, type ComponentProps, type MouseEvent } from 'react';
+import { Suspense, cloneElement, isValidElement, useEffect, useMemo, useState, type AriaAttributes, type MouseEvent } from 'react';
 import { readThemePreferences } from '@/lib/profileThemes';
 import { resolveProfileTheme } from '@/components/profile/themes/registry';
 import './themes/sekaipop/sekaipop-preview.css';
@@ -21,7 +21,6 @@ import { Loader2, UserCheck, UserPlus, X } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Dialog, DialogContent, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
-import { PeekSheet } from '@/components/media/PeekSheet';
 import { useIsMobile } from '@/hooks/ui/use-mobile';
 import { useMotionPreference } from '@/hooks/ui/useMotionPreference';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
@@ -148,19 +147,6 @@ function formatWatchTime(seconds: number): string {
   return `${minutes}m`;
 }
 
-/** Keep the loaded profile visible while the shared media sheet closes. */
-function MobileProfilePeek({ open, children, footer, ...props }: ComponentProps<typeof PeekSheet>) {
-  const lastContent = useRef(children);
-  const lastFooter = useRef(footer);
-  if (open) {
-    lastContent.current = children;
-    lastFooter.current = footer;
-  }
-  return <PeekSheet {...props} open={open} footer={open ? footer : lastFooter.current}>
-    {open ? children : lastContent.current}
-  </PeekSheet>;
-}
-
 /**
  * A compact profile preview shown on click of a comment author (name/avatar).
  * Replaces the previous behavior of navigating straight to the profile page —
@@ -271,16 +257,7 @@ export function ProfileWidgetCard({
       onFollow={() => isFollowing ? unfollow() : follow()} onOpen={goToProfile} onClose={close}
       moderation={userId ? <ModerationMenu contentType="user" contentId={userId} authorUserId={userId} authorName={name} /> : undefined}
     /></Suspense> : loadingCard;
-    if (isMobile && !isTV()) return <>
-      {trigger}
-      <MobileProfilePeek open={open} onClose={close} label={previewLabel} showCloseButton={resolvingWidget}
-        closeLabel={uiI18n.t('app.close_profile_preview_fb08f6b3')}>
-        <div className="p-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
-          <div className={cn('profile-theme-preview-shell mx-auto', className)}>{themedBody}</div>
-        </div>
-      </MobileProfilePeek>
-    </>;
-    return isTV() ? <Dialog open={open} onOpenChange={setOpen}><DialogTrigger asChild>{trigger}</DialogTrigger><DialogContent showCloseButton={false} aria-describedby={undefined} className={cn('profile-theme-preview-shell', className)}><DialogTitle className="sr-only">{name} profile preview</DialogTitle>{themedBody}</DialogContent></Dialog> : <Popover open={open} onOpenChange={setOpen}><PopoverTrigger asChild>{trigger}</PopoverTrigger><PopoverContent side={side} align="center" onInteractOutside={keepNestedBadgeWidgetOpen} className={cn('profile-theme-preview-shell z-[60]', className)}>{themedBody}</PopoverContent></Popover>;
+    return isMobile || isTV() ? <Dialog open={open} onOpenChange={setOpen}><DialogTrigger asChild>{trigger}</DialogTrigger><DialogContent showCloseButton={false} aria-describedby={undefined} className={cn('profile-theme-preview-shell', className)}><DialogTitle className="sr-only">{previewLabel}</DialogTitle>{themedBody}</DialogContent></Dialog> : <Popover open={open} onOpenChange={setOpen}><PopoverTrigger asChild>{trigger}</PopoverTrigger><PopoverContent side={side} align="center" onInteractOutside={keepNestedBadgeWidgetOpen} className={cn('profile-theme-preview-shell z-[60]', className)}>{themedBody}</PopoverContent></Popover>;
   }
 
   if (isTV()) return (
@@ -293,7 +270,7 @@ export function ProfileWidgetCard({
             <div className="tv-profile-widget-avatar"><Avatar><AvatarImage src={avatar} /><AvatarFallback>{name[0]}</AvatarFallback></Avatar><AvatarDecoration decoration={avatarDecoration} /></div>
             <div><DialogTitle><ProfileNameplate nameplate={nameplate}>{name}</ProfileNameplate></DialogTitle><p>@{handle || 'user'}</p><RankBadge score={rankScore} size="sm" /></div>
           </div>
-          <UserBadges badges={badges} size={28} max={5} />
+          <UserBadges badges={badges} userId={userId} size={28} max={5} />
           <ProfilePresence userId={userId} enabled={open} /><ProfileSocialActions userId={userId} onMessageOpened={() => setOpen(false)} />
           {bio && <p className="tv-profile-widget-bio">{bio}</p>}
           {fetched && !fetched.is_public && !isSelf && <p>This profile is private.</p>}
@@ -374,6 +351,7 @@ export function ProfileWidgetCard({
                   </button>
                   <UserBadges
                     badges={badges}
+                    userId={userId}
                     size={16}
                     max={4}
                     userStats={{
@@ -439,7 +417,7 @@ export function ProfileWidgetCard({
             </dl>
 
             {/* Show more */}
-            {!isMobile && <div className="p-2">
+            <div className="p-2">
               <Button
                 variant="ghost"
                 size="sm"
@@ -449,25 +427,27 @@ export function ProfileWidgetCard({
               >
                 {uiI18n.t('app.view_profile_b98795a2')}
               </Button>
-            </div>}
+            </div>
           </div>
         </div>
       );
 
       return (
       isMobile ? (
-        <>
-          {trigger}
-          <MobileProfilePeek open={open} onClose={close} label={previewLabel} showCloseButton={false}
-            footer={<div className="peek-actions bg-card px-4 pt-3">
-              <Button variant="ghost" onClick={goToProfile} disabled={!handle}
-                className="h-11 w-full rounded-lg text-sm font-medium">
-                {uiI18n.t('app.view_profile_b98795a2')}
-              </Button>
-            </div>}>
-            <div className={cn('bg-card', className)}>{cardBody}</div>
-          </MobileProfilePeek>
-        </>
+        <Dialog open={open} onOpenChange={(value) => { if (!value) void triggerHaptic('tap'); setOpen(value); }}>
+          <DialogTrigger asChild>{trigger}</DialogTrigger>
+          <DialogContent
+            showCloseButton={false}
+            aria-describedby={undefined}
+            className={cn(
+              'w-[min(22rem,calc(100vw-2rem))] max-h-[calc(100dvh-4rem)] overflow-y-auto rounded-3xl border-white/10 bg-background/95 p-0 shadow-2xl backdrop-blur-xl custom-scrollbar',
+              className,
+            )}
+          >
+            <DialogTitle className="sr-only">{previewLabel}</DialogTitle>
+            {cardBody}
+          </DialogContent>
+        </Dialog>
       ) : (
         <Popover open={open} onOpenChange={setOpen}>
           <PopoverTrigger asChild>{trigger}</PopoverTrigger>

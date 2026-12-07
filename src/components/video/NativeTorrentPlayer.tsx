@@ -6,6 +6,8 @@ import { useUiTranslation } from '@/hooks/ui/useUiTranslation';
 import { usePlaybackCoordinator } from '@/core/player/usePlaybackCoordinator';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { AlertCircle, ArrowLeft, Loader2, RotateCcw } from 'lucide-react';
+import { clearFloatingPlayer, setFloatingPlayer, restoreFloatingRoute } from '@/core/player/floating-player';
+import { getSubtitleFontFamilyName } from '@/lib/video/customSubtitleFont';
 import { closeNativePlayer, onNativePlayerEvent, openNativePlayer } from '@/core/player/mobile/nativePlayerBridge';
 import { isMobileProxyUrl, normalizeMobileHeaders, resolveMobileProxy } from '@/core/extensions/mobile/mobileProxy';
 import { useVideoSettings } from '@/hooks/media/useVideoSettings';
@@ -62,17 +64,8 @@ function subtitleMime(url: string): string {
   return 'text/vtt';
 }
 
-function nativeLanguage(value?: string): string {
-  const normalized = String(value || '').trim().toLowerCase();
-  if (!normalized || normalized === 'auto') return '';
-  if (normalized === 'off') return '';
-  if (normalized === 'english' || normalized.startsWith('eng')) return 'en';
-  if (normalized === 'japanese' || normalized.startsWith('jpn')) return 'ja';
-  if (normalized === 'hindi' || normalized.startsWith('hin')) return 'hi';
-  if (normalized === 'spanish' || normalized.startsWith('spa')) return 'es';
-  if (normalized === 'french' || normalized.startsWith('fre') || normalized.startsWith('fra')) return 'fr';
-  return normalized.slice(0, 2);
-}
+import { normalizeMediaLanguage, trackMediaLanguage } from '@/lib/mediaLanguage';
+import { getStoredAppLanguage } from '@/lib/api/localeHeaders';
 
 function formatRate(bytesPerSecond?: number): string {
   const value = Number(bytesPerSecond || 0);
@@ -143,7 +136,7 @@ export function NativeTorrentPlayer({
       };
       return {
         url,
-        lang: track.lang,
+        lang: trackMediaLanguage(track),
         label: track.label,
         mime: subtitleMime(url),
         headers,
@@ -156,13 +149,25 @@ export function NativeTorrentPlayer({
     return merged;
   }, [nativeSubtitles, headers]);
   const nativePreferences = useMemo(() => ({
-    preferredAudioLanguage: nativeLanguage(settings.audioLanguage === 'auto' ? preferredAudioLanguage : settings.audioLanguage),
-    preferredSubtitleLanguage: nativeLanguage(
-      settings.subtitleLanguage === 'auto' ? 'english' : settings.subtitleLanguage,
+    preferredAudioLanguage: normalizeMediaLanguage(preferredAudioLanguage) || normalizeMediaLanguage(settings.audioLanguage),
+    preferredSubtitleLanguage: normalizeMediaLanguage(
+      settings.subtitleLanguage === 'auto' ? getStoredAppLanguage() : settings.subtitleLanguage,
     ),
     subtitlesEnabled: settings.subtitleLanguage !== 'off',
+    autoPiP: settings.autoPictureInPicture,
+    restoreVideo: settings.videoEnhancementEngine === 'anime4k',
+    subtitlePreferences: {
+      overrideDialogueStyle: settings.overrideDialogueStyle,
+      overrideSubtitleFont: settings.overrideSubtitleFont,
+      assDialogueStyle: settings.assDialogueStyle,
+      subtitleFont: settings.subtitleFont, uploadedFontFamily: getSubtitleFontFamilyName(),
+      subtitleSize: settings.subtitleSize, subtitleColor: settings.subtitleColor,
+      subtitleOutline: settings.subtitleOutline, subtitleBackground: settings.subtitleBackground,
+      subtitleOpacity: settings.subtitleOpacity, subtitleOffset: settings.subtitleOffset,
+      language: settings.subtitleLanguage,
+    },
     assFonts: [...getAssFonts(), getCustomSubtitleFontDataUrl()].filter((font): font is string => !!font),
-  }), [preferredAudioLanguage, settings.audioLanguage, settings.subtitleLanguage]);
+  }), [preferredAudioLanguage, settings]);
   // Read via ref in the open effect: subtitle arrays get new identities when
   // upstream metadata re-resolves, and reopening the native Activity for that
   // would kill mid-playback video. One open per URL; retry picks up latest.
@@ -217,9 +222,16 @@ export function NativeTorrentPlayer({
 
     const lease = coordinator.begin({ id: url, url, mode: streamKind, mediaId, episodeId }, initialSeekSeconds, 'native');
     nativeSessionRef.current = randomUUID();
+    const stage = document.createElement('span');
     unsubscribe = onNativePlayerEvent((event: any) => {
       if (cancelled) return;
       if (event.sessionId && event.sessionId !== nativeSessionRef.current) return;
+      if (event.type === 'playerMinimized') {
+        setFloatingPlayer(stage, () => { clearFloatingPlayer(stage); void closeNativePlayer(); });
+        return;
+      }
+      if (event.type === 'playerExpanded') { restoreFloatingRoute(() => clearFloatingPlayer(stage)); return; }
+      if (event.type === 'playerClosed') clearFloatingPlayer(stage);
       if (event.type === 'playerSourceRequested') {
         returningToControls = true;
         startPositionRef.current = Math.max(0, Number(event.positionMs) || 0);
@@ -292,6 +304,7 @@ export function NativeTorrentPlayer({
     return () => {
       cancelled = true;
       unsubscribe?.();
+      clearFloatingPlayer(stage);
       // Tear down the native Activity when this screen unmounts or the URL
       // changes (user picked another source, episode changed, navigated
       // away). Without this the Activity stayed alive on the back stack with

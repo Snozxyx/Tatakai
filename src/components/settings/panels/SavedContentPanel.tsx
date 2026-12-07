@@ -26,6 +26,9 @@ import { useBookmarkedPosts } from '@/hooks/community/usePostSocial';
 import { PostCard } from '@/components/community/feed/PostCard';
 import { listUserMedia, deleteUserMedia, type UserMediaFile } from '@/lib/userMedia';
 import { StorageUsageBar } from '@/components/media/StorageUsageBar';
+import { useLightbox } from '@/components/media/ImageLightbox';
+import { MediaThumbnail } from '@/components/media/MediaThumbnail';
+import { isVideoMedia } from '@/lib/media/lightbox';
 import { SettingsEmptyState } from '@/components/settings/SettingsPrimitives';
 import { useUserBadges } from '@/hooks/community/useUserBadges';
 import { UserBadges } from '@/components/ui/UserBadges';
@@ -151,6 +154,7 @@ export function SavedContentPanel({ section }: { section?: string }) {
 }
 
 function SavedBadgesSection({ query }: { query: ReturnType<typeof useUserBadges> }) {
+  const { user } = useAuth();
   const [search, setSearch] = useState('');
   if (query.isPending) return <Loading />;
   if (query.isError) return <div role="status" className="rounded-xl border border-border p-5"><p className="text-sm text-muted-foreground">{uiI18n.t('badgeUi.loadFailed')}</p><Button variant="outline" className="mt-3" onClick={() => void query.refetch()}>{uiI18n.t('app.try_again_042c862e')}</Button></div>;
@@ -158,9 +162,9 @@ function SavedBadgesSection({ query }: { query: ReturnType<typeof useUserBadges>
   const visible = badges.filter(badge => `${badge.label} ${badge.rarity} ${badge.description}`.toLowerCase().includes(search.toLowerCase()));
   if (!badges.length) return <SettingsEmptyState icon={Award} title={uiI18n.t('badgeUi.noBadges')} description={uiI18n.t('badgeUi.earnedCollectionHint')} />;
   return <section className="space-y-4" aria-label={uiI18n.t('badgeUi.collection')}>
-    <div><h3 className="text-lg font-medium">{uiI18n.t('badgeUi.collection')}</h3><p className="mt-1 text-sm text-muted-foreground">{uiI18n.t('badgeUi.earnedCollectionHint')}</p></div>
+    <div><h3 className="text-lg font-medium">{uiI18n.t('badgeUi.collection')}</h3><p className="mt-1 text-sm text-muted-foreground">{uiI18n.t('badgeUi.equipHint')}</p></div>
     <Input value={search} onChange={event => setSearch(event.target.value)} placeholder={uiI18n.t('badgeUi.search')} aria-label={uiI18n.t('badgeUi.search')} />
-    <UserBadges badges={visible} max={visible.length} size={40} layout="grid" appearance="plain" showLabels />
+    <UserBadges badges={visible} userId={user?.id} max={visible.length} size={40} layout="grid" appearance="plain" showLabels />
     {!visible.length && <p className="py-6 text-center text-sm text-muted-foreground">{uiI18n.t('badgeUi.noMatches')}</p>}
   </section>;
 }
@@ -292,6 +296,7 @@ function MediaSection({
   onDelete: (file: { bucket: string; path: string }) => void;
 }) {
   useUiTranslation();
+  const { open } = useLightbox();
   if (query.isLoading) return <Loading />;
   const files = query.data || [];
   if (!files.length) {
@@ -299,9 +304,9 @@ function MediaSection({
   }
   return (
     <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
-      {files.map((file) => (
+      {files.map((file, index) => (
         <div key={`${file.bucket}:${file.path}`} className="group relative aspect-square rounded-xl overflow-hidden bg-muted border border-white/10">
-          <img src={file.url} alt={file.name} loading="lazy" className="w-full h-full object-cover" />
+          <button type="button" aria-label={`${uiI18n.t('morpher.viewImage')}: ${file.name}`} className="block h-full w-full focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" onClick={event => open(files.map(media => ({ url: media.url, alt: media.name, kind: isVideoMedia({ url: media.url }) || /\.gif$/i.test(media.name) ? 'gif' : 'image' })), index, { trigger: event.currentTarget })}><MediaThumbnail src={file.url} kind={isVideoMedia({ url: file.url }) || /\.gif$/i.test(file.name) ? 'gif' : 'image'} alt={file.name} className="w-full h-full object-cover" /></button>
           <span className="absolute left-1.5 top-1.5 rounded-md bg-black/60 px-1.5 py-0.5 text-[10px] font-medium text-white backdrop-blur">
             {CATEGORY_LABEL[file.category] || file.category}
           </span>

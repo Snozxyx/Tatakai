@@ -2,6 +2,11 @@ import { cloneElement, isValidElement, useEffect, useRef, useState, type ReactNo
 import { useVideoSettings, type VideoSettings } from '@/hooks/media/useVideoSettings';
 import { selectPreferredSource } from '@/lib/video/preferredSource';
 import { getProxiedSubtitleUrl } from '@/lib/api';
+import { getStoredAppLanguage } from '@/lib/api/localeHeaders';
+import { preferredSubtitleTrack } from '@/lib/mediaLanguage';
+import { uniqueSubtitleTracks } from '@/core/player/subtitle-selection';
+import { getSubtitleSelectionKey } from '@/core/player/subtitle-utils';
+import { useTranslationConfig } from '@/hooks/translation/useTranslationConfig';
 import type { VideoPlayerProps, VideoPlayerExtendedProps } from './VideoPlayer.types';
 
 interface JWInstance {
@@ -42,14 +47,15 @@ type Props = VideoPlayerProps & VideoPlayerExtendedProps & { torrentUrl?: string
 /** Advanced/native streams and room synchronization retain the built-in engine. */
 export function OptionalJWPlayer({ children, ...props }: Props & { children: ReactNode }) {
   const { settings } = useVideoSettings();
+  const translation = useTranslationConfig();
   const [fallback, setFallback] = useState(false);
   const position = useRef(props.initialSeekSeconds || 0);
   const compatible = props.sources.length > 0 && props.sources.every(source =>
     /^(https?:|blob:)/i.test(source.url) && source.sourceType !== 'torrent' && !Object.keys(source.headers || {}).length)
     && !Object.keys(props.headers || {}).length && !props.externalRef && !props.isTimelineLocked && !props.hideTimelineUi
-    && !props.subtitles?.some(track => track.assContent || /\.(ass|ssa)(?:[?#]|$)/i.test(track.originalUrl || track.url))
+    && !props.subtitles?.some(track => track.assContent || /\.(ass|ssa|sub|txt|idx|sup)(?:[?#]|$)/i.test(track.originalUrl || track.url))
     && !props.torrentSessionId && !props.torrentStats && !props.torrentUrl && props.sourceType !== 'torrent' && !props.isOffline && !props.isLoading;
-  if (settings.playerEngine !== 'jwplayer' || fallback || !compatible) return <>{fallback && isValidElement<{ initialSeekSeconds?: number }>(children)
+  if (settings.playerEngine !== 'jwplayer' || fallback || !compatible || (translation.enabled && translation.subtitleTranslate)) return <>{fallback && isValidElement<{ initialSeekSeconds?: number }>(children)
     ? cloneElement(children, { initialSeekSeconds: position.current }) : children}</>;
   return <JWPlayer {...props} settings={settings} onProgressUpdate={(time, ...rest) => {
     position.current = time;
@@ -63,6 +69,7 @@ function JWPlayer(props: Props & { settings: VideoSettings; onFallback: () => vo
   callbacks.current = props;
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
+  const selectedCaptions = useRef<{ episode?: string; preference: string; key: string }>();
   const source = selectPreferredSource(props.sources, props.settings.defaultQuality);
   const { jwPlayerLibraryId, autoplay, playbackSpeed, volume, loopVideo, subtitleLanguage } = props.settings;
   useEffect(() => {
@@ -74,18 +81,30 @@ function JWPlayer(props: Props & { settings: VideoSettings; onFallback: () => vo
     host.current?.appendChild(mount);
     void loadLibrary(jwPlayerLibraryId).then(factory => {
       if (disposed || !source) return;
+      const tracks = uniqueSubtitleTracks(callbacks.current.subtitles || []);
+      const manual = selectedCaptions.current;
+      const matchingManual = manual?.episode === props.episodeId && manual?.preference === subtitleLanguage ? manual.key : undefined;
+      const selected = matchingManual === 'off' ? undefined : tracks.find((track, index) => getSubtitleSelectionKey(track, index) === matchingManual) ??
+        preferredSubtitleTrack(tracks, subtitleLanguage, getStoredAppLanguage());
       player = factory(mount);
       player.setup({
         width: '100%', aspectratio: '16:9', controls: true, autostart: autoplay,
         volume: volume * 100, repeat: loopVideo, playbackRateControls: [0.5, 0.75, 1, 1.25, 1.5, 2],
         playlist: [{ sources: [{ file: source.url, ...(source.isM3U8 ? { type: 'hls' } : {}) }],
           image: props.poster, title: props.animeName,
-          tracks: (props.subtitles || []).map(track => ({ file: getProxiedSubtitleUrl(track.url), label: track.label || track.lang, kind: 'captions', default: subtitleLanguage !== 'off' && track.lang.toLowerCase() === subtitleLanguage.toLowerCase() })) }],
+          tracks: tracks.map(track => ({ file: getProxiedSubtitleUrl(track.url), label: track.label || track.lang, kind: 'captions', default: track === selected })) }],
       });
       player.on('ready', () => {
         if (!disposed) setLoading(false);
         player?.setPlaybackRate(playbackSpeed);
         if (props.initialSeekSeconds && props.initialSeekSeconds > 0) player?.seek(props.initialSeekSeconds);
+        player?.on('captionsChanged', event => {
+          if (disposed || !Number.isInteger(event.track)) return;
+          const track = tracks[event.track - 1];
+          if (event.track === 0 || track) selectedCaptions.current = {
+            episode: props.episodeId, preference: subtitleLanguage, key: track ? getSubtitleSelectionKey(track, event.track - 1) : 'off',
+          };
+        });
       });
       player.on('time', event => callbacks.current.onProgressUpdate?.(event.position, event.duration));
       player.on('play', () => callbacks.current.onPlay?.());
@@ -110,7 +129,7 @@ function JWPlayer(props: Props & { settings: VideoSettings; onFallback: () => vo
     };
     // Source changes own a player lifecycle; callback changes must not restart playback.
   }, [source?.url, source?.isM3U8, jwPlayerLibraryId]);
-  return <div className="relative overflow-hidden rounded-xl bg-black text-white">
+  return <div data-playback-diagnostics-host="JW Player" className="relative overflow-hidden rounded-xl bg-black text-white">
     <div ref={host} className="aspect-video" />
     {loading && !error && <div role="status" className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black text-sm text-white/80">Loading JW Player…</div>}
     {error && <div role="alert" className="absolute inset-0 flex flex-col items-center justify-center gap-4 bg-black/95 p-6 text-center">

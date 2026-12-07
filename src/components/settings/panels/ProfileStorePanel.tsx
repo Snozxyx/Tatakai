@@ -1,7 +1,7 @@
-import { useCustomProfileTheme } from '@/hooks/user/useCustomProfileTheme';
+import { customProfileThemeQueryKey, useCustomProfileTheme } from '@/hooks/user/useCustomProfileTheme';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
-import { DEFAULT_CUSTOM_THEME } from '@/lib/profileTemplate';
+import { compileCustomThemeCss } from '@/lib/profileTemplate';
 import { ProfileCodeEditor } from '@/components/profile/ProfileCustomCode';
 import { ThemeLaunchOffer } from '@/components/profile/themes/ThemeLaunchOffer';
 import { useOwnedProfileThemes } from '@/hooks/user/useProfileThemeClaims';
@@ -31,14 +31,18 @@ import '@/components/profile/themes/sekaipop/sekaipop.css';
 import './profile-store.css';
 
 export function ProfileStorePanel({ section }: { section?: string }) {
-  const { profile } = useAuth();
-  const customTheme = useCustomProfileTheme(profile?.user_id);
+  const { user, profile } = useAuth();
+  const customTheme = useCustomProfileTheme(user?.id);
   const cache = useQueryClient();
   const equipCustom = useMutation({ mutationFn: async () => {
-    const code = customTheme.data ?? DEFAULT_CUSTOM_THEME;
+    if (!user || !customTheme.data) throw new Error('Load your saved theme before equipping it.');
+    const code = { ...customTheme.data, enabled: true };
+    if (!compileCustomThemeCss(code.css).valid) throw new Error('Open the theme builder and fix the CSS errors before equipping it.');
+    await cache.cancelQueries({ queryKey: customProfileThemeQueryKey(user.id, user.id) });
     const { error } = await supabase.rpc('save_profile_custom_theme' as never, { p_name: code.theme_name, p_html: code.html, p_css: code.css, p_enabled: true } as never);
     if (error) throw new Error(error.message);
-  }, onSuccess: () => { void cache.invalidateQueries({ queryKey: ['profile-custom-code'] }); toast.success('Custom profile theme equipped.'); }, onError: error => toast.error(error.message) });
+    return code;
+  }, onSuccess: code => { cache.setQueryData(customProfileThemeQueryKey(user!.id, user!.id), code); void cache.invalidateQueries({ queryKey: ['profile-custom-code'] }); toast.success('Custom profile theme equipped.'); }, onError: error => toast.error(error.message) });
   const { closeSettings } = useSettingsModal();
   const navigate = useNavigate();
   const badges = useUserBadges(profile?.user_id);
@@ -94,7 +98,7 @@ export function ProfileStorePanel({ section }: { section?: string }) {
       <TabsContent value="themes" className="profile-store-page space-y-4 pt-3">
         <ThemeLaunchOffer />
         <div className="profile-store-section-heading"><div><span className="profile-store-eyebrow">CHANGE THE WHOLE SCENE</span><h4>Find your world</h4><p>Every theme is a new way to tell your story.</p></div><span className="profile-store-access-note"><Crown size={14} />Owned themes or Booster / Pro / Ultra / Admin</span></div>
-        <article className="profile-store-custom-theme"><div className="profile-store-custom-symbol"><Code2 size={26} /></div><div><span>Your own design · Free</span><h4>{customTheme.data?.theme_name || 'Create a profile theme'}</h4><p>Write the whole layout in HTML and CSS. Profile tags bring in your name, stats, collections, and working buttons.</p></div><div className="profile-store-custom-actions"><Button size="sm" onClick={() => setTab('html-css')}>Open theme builder</Button><Button size="sm" variant="outline" disabled={customTheme.isLoading || equipCustom.isPending || customTheme.data?.enabled} onClick={() => equipCustom.mutate()}>{customTheme.data?.enabled ? 'Equipped' : 'Use custom theme'}</Button></div></article>
+        <article className="profile-store-custom-theme"><div className="profile-store-custom-symbol"><Code2 size={26} /></div><div><span>Your own design · Free</span><h4>{customTheme.data?.theme_name || 'Create a profile theme'}</h4><p>Write the whole layout in HTML and CSS. Profile tags bring in your name, stats, collections, and working buttons.</p></div><div className="profile-store-custom-actions"><Button size="sm" onClick={() => setTab('html-css')}>Open theme builder</Button><Button size="sm" variant="outline" disabled={!customTheme.data || equipCustom.isPending || customTheme.data?.enabled} onClick={() => equipCustom.mutate()}>{customTheme.data?.enabled ? 'Equipped' : 'Use custom theme'}</Button></div></article>
         <div className="grid gap-4 lg:grid-cols-2">{PROFILE_THEMES.map(theme => {
           const locked = !badges.isSuccess || !canUseProfileTheme(theme, profile, badges.data ?? [], owned.data);
           const active = !customTheme.data?.enabled && readThemePreferences(profile?.app_settings).selected === theme.id;

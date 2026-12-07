@@ -25,9 +25,9 @@ import {
   TriangleAlert,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import type { StoreExtension } from '@/core/extensions/store-api';
+import { formatStorePlaybackCheck, type StoreExtension } from '@/core/extensions/store-api';
 import type { InstallState } from '@/hooks/api/useExtensionStore';
-import { formatCompact, formatHealth, typeVisual } from './extensionVisuals';
+import { formatCompact, typeVisual } from './extensionVisuals';
 import { ExtensionLogo } from '../ExtensionLogo';
 
 type IconExtension = Pick<StoreExtension, 'name' | 'icon' | 'type'>;
@@ -153,13 +153,13 @@ export function ExtensionChips({
   className,
   showHealth = true,
 }: {
-  extension: Pick<StoreExtension, 'type' | 'isFeatured' | 'healthScore' | 'ecosystem' | 'compatibility' | 'languages'>;
+  extension: Pick<StoreExtension, 'type' | 'isFeatured' | 'playbackCheck' | 'ecosystem' | 'compatibility' | 'languages'>;
   className?: string;
   showHealth?: boolean;
 }) {
   useUiTranslation();
   const visual = typeVisual(extension.type);
-  const health = showHealth ? formatHealth(extension.healthScore) : undefined;
+  const health = showHealth ? formatStorePlaybackCheck(extension.playbackCheck) ?? uiI18n.t('extensions.unverified', { defaultValue: 'Unverified' }) : undefined;
 
   return (
     <div className={cn('flex flex-wrap items-center gap-1.5', className)}>
@@ -183,7 +183,7 @@ export function ExtensionChips({
       {extension.languages?.slice(0,3).map(language=><span key={language} className="rounded-full border border-border px-2 py-0.5 text-[11px] uppercase">{language}</span>)}
       {health ? (
         <span className="inline-flex items-center rounded-full border border-border bg-muted/50 px-2 py-0.5 text-[11px] font-bold text-muted-foreground">
-          {health} {uiI18n.t('app.healthy_de18ccfa')}
+          {health}
         </span>
       ) : null}
     </div>

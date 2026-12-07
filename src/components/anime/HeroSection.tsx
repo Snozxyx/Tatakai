@@ -387,7 +387,7 @@ const ClassicHeroSection = memo(function ClassicHeroSection({
             isTransitioning ? "opacity-0" : "opacity-100"
           }`}
         >
-          <GlassPanel quiet className="w-full h-full p-2 rotate-[-2deg] ease-out group">
+          <GlassPanel data-spotlight-art-frame quiet className="w-full h-full p-2 rotate-[-2deg] ease-out group">
             <div className="relative w-full h-full rounded-lg overflow-hidden">
               <img data-spotlight-art
                 src={getHighQualityImage(heroImage)}
@@ -417,7 +417,7 @@ const ClassicHeroSection = memo(function ClassicHeroSection({
 
           {/* Floating Element */}
           {!getDetailsPath && (
-            <GlassPanel quiet className="absolute -bottom-6 -left-6 p-5 w-64 rotate-[3deg] z-30">
+            <GlassPanel data-spotlight-caption quiet className="absolute -bottom-6 -left-6 p-5 w-64 rotate-[3deg] z-30">
               <div className="flex justify-between items-center mb-2">
                 <span className="text-xs font-medium text-muted-foreground">
                   {t("discover.japaneseLabel")}

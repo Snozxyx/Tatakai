@@ -75,6 +75,17 @@ test('batched edits from separate settings consumers preserve both choices and s
   }
 }));
 
+test('automatic miniplayer defaults on and remembers an explicit opt-out across player mounts', () => withSettings(async (_root, handles, render) => {
+  localStorage.setItem('video-player-settings', JSON.stringify({ autoPictureInPicture: false }));
+  await render(['player', 'drawer']);
+  expect(handles.get('player')!.settings.autoMiniplayer).toBe(true);
+  await act(async () => handles.get('drawer')!.updateSetting('autoMiniplayer', false));
+  expect(handles.get('player')!.settings.autoMiniplayer).toBe(false);
+  await render([]);
+  await render(['player']);
+  expect(handles.get('player')!.settings.autoMiniplayer).toBe(false);
+}));
+
 test('Anime4K processing and quality selectors stay in sync', () => withSettings(async (_root, handles, render) => {
   await render(['drawer']);
   await act(async () => handles.get('drawer')!.updateSetting('anime4kPreset', 'high'));

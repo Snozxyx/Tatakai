@@ -1,6 +1,7 @@
 import { TatakaiReadingViews } from '@/components/media/TatakaiReadingViews';
 import uiI18n from '@/lib/uiI18n';
 import { useUiTranslation } from '@/hooks/ui/useUiTranslation';
+import { useAppThemePresentation } from '@/hooks/ui/useAppThemePresentation';
 /**
  * The card behind the manga surfaces, search results and the anime page's
  * related rails (docs/Plans.md §2 — "Cards (improve polish and consistency)").
@@ -90,7 +91,8 @@ export const UnifiedMediaCard = memo(function UnifiedMediaCard({ item, variant, 
   const { score, label } = splitRating(item.rating);
   const { style } = useMediaCardStyle();
   const { design, readOnly } = useCardDesign();
-  const overlay = (design?.base || variant || style) === 'overlay';
+  const morpher = useAppThemePresentation() === 'morpher';
+  const overlay = morpher || (design?.base || variant || style) === 'overlay';
   const mobile = useIsMobile();
   const previewEnabled = isAnime && !mobile && !readOnly && libraryActions;
   const preview = useHoverPreview({ anilistId: item.anilistId, malId: item.malId, title: item.name, enabled: previewEnabled && !shouldBlurAdult });

@@ -8,6 +8,7 @@ export interface AdultMedia {
   titleRomaji: string;
   titleEnglish?: string;
   titleNative?: string;
+  synonyms?: string[];
   description?: string;
   coverImageLarge?: string;
   bannerImage?: string;
