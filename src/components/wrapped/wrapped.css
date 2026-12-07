@@ -52,6 +52,11 @@
   src: url("/wrapped/fonts/instrument-serif-400-italic.ttf") format("truetype");
 }
 
+/* Route CSS remains loaded after navigation; require the mounted recap. */
+html:has(.wrapped-world) {
+  scroll-behavior: smooth;
+}
+
 .wrapped-world {
   --wr-cream: #fff8ea;
   --wr-ink: #213a39;

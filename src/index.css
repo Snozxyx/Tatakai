@@ -143,9 +143,9 @@
     --sab: var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px));
     --sal: var(--safe-area-inset-left, env(safe-area-inset-left, 0px));
 
-    /* Smooth in-page navigation (anchor jumps, programmatic scrolls).
-       Overridden to `auto` under prefers-reduced-motion / .reduce-motion. */
-    scroll-behavior: smooth;
+    /* Keep route changes and ordinary pages on native, immediate scrolling.
+       Wrapped enables its own smooth navigation while its page is mounted. */
+    scroll-behavior: auto;
   }
 }
 
