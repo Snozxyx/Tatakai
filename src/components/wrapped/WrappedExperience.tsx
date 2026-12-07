@@ -1,3 +1,4 @@
+import { isNative } from '@/lib/platform/platform';
 import { WrappedArtwork } from "./WrappedImage";
 import {
   useEffect,
@@ -67,6 +68,7 @@ const months = [
   "November",
   "December",
 ];
+const wrappedMedia = (name: string) => `${isNative() ? 'https://tatakai.app' : ''}/wrapped/${name}`;
 const picture = (name: string) => `/wrapped/${name}.webp`;
 function Scene({
   image,
@@ -467,7 +469,7 @@ export function WrappedExperience({
       return;
     }
     if (!audio.current) {
-      const track = new Audio("/wrapped/soundtrack.mp3");
+      const track = new Audio(wrappedMedia("soundtrack.mp3"));
       track.preload = "none";
       track.loop = true;
       track.volume = 0.3;
@@ -584,7 +586,7 @@ export function WrappedExperience({
                   onError={() => setVideoFailed(true)}
                   aria-hidden="true"
                 >
-                  <source src="/wrapped/journey.mp4" type="video/mp4" />
+                  <source src={wrappedMedia("journey.mp4")} type="video/mp4" />
                 </video>
               )}
               <div className="wr-hero-shade" />

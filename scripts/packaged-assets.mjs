@@ -12,6 +12,8 @@ export const NATIVE_UNUSED_ARTWORK = [
   'assets/image/content/ken-kaneki-the-mighty-av.jpg',
 ];
 
+export const NATIVE_STREAMED_WRAPPED_MEDIA = ['wrapped/soundtrack.mp3', 'wrapped/journey.mp4'];
+
 // Vite otherwise copies all public files, including website demo recordings.
 export function packagedAssetsPlugin({ packaged = true, profileThemeAssetBase } = {}) {
   let root;
@@ -37,7 +39,7 @@ export function packagedAssetsPlugin({ packaged = true, profileThemeAssetBase } 
         filter(file) {
           const relative = path.relative(source, file).split(path.sep).join('/');
           if (PROFILE_THEME_PACKAGE_PATHS.some(file => relative === file || relative.startsWith(`${file}/`))) return false;
-          if (packaged && (NATIVE_UNUSED_ARTWORK.includes(relative) || relative === 'assets/logo/tatakaibanner.png')) return false;
+          if (packaged && (NATIVE_UNUSED_ARTWORK.includes(relative) || NATIVE_STREAMED_WRAPPED_MEDIA.includes(relative) || relative === 'assets/logo/tatakaibanner.png')) return false;
           return !packaged || (!['assets/brand', 'assets/video', 'altstore'].some(dir =>
             relative === dir || relative.startsWith(`${dir}/`)) && relative !== 'sw.js');
         },

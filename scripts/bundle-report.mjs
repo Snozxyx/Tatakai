@@ -15,9 +15,10 @@ const report = { directory, totalBytes: size(directory), publicBytes: size('publ
 console.log(JSON.stringify(report, null, 2));
 if (process.argv.includes('--check-native')) {
   assertNoPackagedProfileThemeAssets(directory);
-  const forbidden = ['assets/brand', 'assets/video', 'sw.js', 'altstore'];
+  const forbidden = ['assets/brand', 'assets/video', 'sw.js', 'altstore', 'wrapped/soundtrack.mp3', 'wrapped/journey.mp4'];
   const presentForbidden = forbidden.filter(file => fs.existsSync(path.join(directory, file)));
-  const totalLimit = 140 * 1024 * 1024;
+  // Includes four offline CJK subtitle fonts; optional Wrapped audio/video is streamed.
+  const totalLimit = 180 * 1024 * 1024;
   const startupLimit = 6 * 1024 * 1024;
   const reasons = [];
   if (presentForbidden.length) reasons.push(`forbidden files present: ${presentForbidden.join(', ')}`);
