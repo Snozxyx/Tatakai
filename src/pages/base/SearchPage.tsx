@@ -1,3 +1,4 @@
+import { AarDiscovery } from '@/components/search/aar/AarDiscovery';
 import { useHistoryPreference } from '@/hooks/ui/useHistoryPreference';
 import { useIncognito } from '@/hooks/user/useIncognito';
 import { useRecentTitleVisits } from '@/hooks/user/useRecentTitleVisits';
@@ -1390,6 +1391,8 @@ export default function SearchPage() {
             <DiscoverHero />
           </div>
         )}
+
+        {!isProducerRoute && <AarDiscovery />}
 
         {/* Search aligns with the controls and results below it. */}
         <div className="mb-8 flex max-w-5xl flex-wrap items-center gap-2">
