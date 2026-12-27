@@ -8190,5 +8190,40 @@
     "showSidebar": "Mostrar barra lateral",
     "swap": "Intercambiar tarjetas",
     "livePreview": "Vista previa en directo"
+  },
+  "aar": {
+    "title": "Descubrir anime con AAR",
+    "intro": "Busca por historia o ambiente, o recibe recomendaciones de los animes que elijas. Solo se envían a AAR el texto o los títulos que indiques; no se suben tu historial ni tu biblioteca. La clave permanece en la memoria de esta página.",
+    "signup": "Regístrate para obtener una clave API gratuita",
+    "quotas": "Se aplican cuotas diarias",
+    "privacy": "Privacidad",
+    "key": "Clave API de AAR",
+    "mode": "Modo de descubrimiento",
+    "searchMode": "Buscar por significado",
+    "recommendMode": "Recomendaciones",
+    "query": "Describe la historia, los temas o el ambiente",
+    "seeds": "De uno a cinco títulos o identificadores, separados por comas",
+    "submit": "Buscar anime",
+    "recommend": "Obtener recomendaciones",
+    "loading": "Cargando…",
+    "cancel": "Cancelar",
+    "forget": "Olvidar clave",
+    "empty": "No se encontraron animes coincidentes.",
+    "similar": "Similares",
+    "sources": "Buscar en las fuentes",
+    "details": "Abrir detalles del anime",
+    "results": "Resultados de AAR",
+    "sourceNote": "AAR proporciona metadatos de descubrimiento. Buscar en las fuentes comprueba la disponibilidad con tus fuentes y filtros locales actuales.",
+    "errors": {
+      "key": "Introduce una clave API de AAR válida.",
+      "quota": "Se alcanzó la cuota o el límite de solicitudes de AAR. Inténtalo más tarde o consulta tu plan.",
+      "unavailable": "AAR no está disponible temporalmente.",
+      "response": "AAR devolvió una respuesta inesperada.",
+      "network": "No se pudo conectar con AAR.",
+      "cancelled": "La solicitud se canceló o agotó el tiempo de espera.",
+      "query": "Introduce una descripción de entre 1 y 2000 caracteres.",
+      "seeds": "Introduce de uno a cinco títulos o identificadores, separados por comas.",
+      "seed": "No se pudo identificar un anime. Prueba con un identificador de AniList o MAL."
+    }
   }
 }

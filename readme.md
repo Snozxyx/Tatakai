@@ -75,3 +75,7 @@ This project uses AI. Read the [AI disclaimer](docs/reference/ai-disclaimer.md).
 
 
 
+
+## Optional AAR anime discovery
+
+[Search anime by story or mood and get recommendations from explicit seeds](docs/aar-discovery.md). Users provide their own API key; registration includes a free tier with daily quotas.
